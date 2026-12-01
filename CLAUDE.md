@@ -192,6 +192,10 @@ Mismo patrón que «Solicitudes a Mercadeo» (`solicitudes-mercadeo.*`): aprobac
 - **Avance del checklist de Mercadeo**: el equipo de Mercadeo gestiona cada evento con un checklist de actividades (panel-pqrs, migración 0036). En las listas y el
   detalle solo se muestra el AVANCE («3 de 5» + barra) en «Mis solicitudes» y en el detalle (`evAvanceMercadeoHtml`), que llega de la función puente en `actividades_total` /
   `actividades_hechas` y que `solicitud-evento` (`mapFila`) pasa tal cual. Las actividades con su responsable salen SOLO en el PDF del evento (siguiente punto); las notas, nunca.
+- **Base de datos de asistentes** (fila del «Seguimiento en Mercadeo» del detalle y del PDF del evento): Pedidos NO guarda esta fecha; la lee de pqrs en cada consulta
+  (`bd_asistentes_fecha` / `bd_no_aplica`, que `mapFila` y la acción `pdf` pasan tal cual). Desde la migración 0049 de panel-pqrs (2026-12-01) la fecha se llena sola cuando Mercadeo
+  registra la planilla de asistencia de un evento Realizado (el día del primer asistente registrado desde el día del evento; Mercadeo la puede corregir o marcar «no aplica»). Por eso
+  aquí no cambió código: SE-3 (EV-5) y SE-2 (EV-6) pasaron solas a «Recibida el 30/11/2026». Solo cambió la ayuda de la página («📋 Base de datos de asistentes»), que se lo explica al solicitante.
 - **PDF del evento** (pedido 2026-12-01; botón «📄 PDF» en cada fila de «Mis solicitudes» y de «Aprobadas con Mercadeo», y «📄 Ver PDF» en el detalle): el MISMO PDF del módulo Eventos
   de panel-pqrs, formato MC-ISO-FO01 completo: estado y aprobaciones, secciones 1–5, archivos adjuntos, **checklist de actividades con responsable, fecha límite y quién la marcó** (sin
   las notas internas) y, en Realizada/Cerrada, el **registro fotográfico**. Decisiones del usuario: idéntico al de pqrs (con checklist y fotos); lo ven el solicitante, a nombre de quién
