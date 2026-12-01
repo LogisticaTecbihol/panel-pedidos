@@ -502,18 +502,29 @@ var EVENTO_PDF = (function () {
       if (!r.fotos_error && r.fotos && r.fotos.length) {
         fotos = await cargarFotos(r.fotos, function (n, total) { avisoPestana(w, 'Generando el PDF… cargando fotos (' + n + ' de ' + total + ')'); });
       }
-      // Facsímil de los adjuntos: cada uno llega con su URL firmada (10 min) desde la acción `pdf` del puente de pqrs.
-      var vistas = await prepararAdjuntos(r.adjuntos || [], async function (a) {
+      // Facsímil de los adjuntos y de la evidencia de cada actividad: cada archivo llega con su URL firmada (10 min) desde la acción `pdf` del
+      // puente de pqrs (la evidencia, dentro de su fila del checklist: `archivos`).
+      var bajar = async function (a) {
         if (!a.url) throw new Error('el archivo no está disponible');
         var resp = await fetch(a.url);
         if (!resp.ok) throw new Error('el archivo no llegó (' + resp.status + ')');
         return resp.blob();
-      }, function (n, total) { avisoPestana(w, 'Generando el PDF… vista previa de los adjuntos (' + n + ' de ' + total + ')'); });
+      };
+      var vistas = await prepararAdjuntos(r.adjuntos || [], bajar, function (n, total) { avisoPestana(w, 'Generando el PDF… vista previa de los adjuntos (' + n + ' de ' + total + ')'); });
+      var chk = r.checklist || [];
+      var conArch = chk.filter(function (a) { return a.archivos && a.archivos.length; });
+      var planos = [];
+      conArch.forEach(function (a) { a.archivos.forEach(function (f) { planos.push(f); }); });
+      var prevAct = await prepararAdjuntos(planos, bajar, function (n, total) { avisoPestana(w, 'Generando el PDF… archivos de las actividades (' + n + ' de ' + total + ')'); });
+      var desde = 0;
+      var vistasAct = conArch.map(function (a) { var v = prevAct.slice(desde, desde + a.archivos.length); desde += a.archivos.length; return { actividad: a.descripcion, vistas: v }; });
+      var vistasActError = (chk.filter(function (a) { return a.archivos_error; })[0] || {}).archivos_error || '';
       var doc = solicitud({
         e: e, cat: o.cat || {},
         estado: ESTADO_T[e.estado] || e.estado,
         empresa: (EMPRESA_T[e.empresa] || e.empresa) + (e.empresa === 'OTROS' && e.empresa_otra ? ': ' + e.empresa_otra : ''),
-        checklist: r.checklist || [], adjuntos: r.adjuntos || [], vistasAdjuntos: vistas, equipo: r.equipo || [], fotos: fotos, fotosError: r.fotos_error || '',
+        checklist: chk, adjuntos: r.adjuntos || [], vistasAdjuntos: vistas, vistasActividades: vistasAct, vistasActividadesError: vistasActError,
+        equipo: r.equipo || [], fotos: fotos, fotosError: r.fotos_error || '',
         generadoPor: o.generadoPor || '', ahora: new Date(),
       });
       if (w) w.location.href = doc.output('bloburl');

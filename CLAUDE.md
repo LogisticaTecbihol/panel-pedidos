@@ -200,8 +200,9 @@ Mismo patrón que «Solicitudes a Mercadeo» (`solicitudes-mercadeo.*`): aprobac
   - **Cadena**: navegador → acción `pdf` de `solicitud-evento` (vuelve a comprobar el permiso y que haya evento; si pqrs aún no tiene la acción responde «Mercadeo todavía no tiene
     habilitado el PDF del evento») → acción `pdf` del puente `solicitud-evento-pedidos` de pqrs, que filtra por `id` **y** `origen_ref` = la solicitud y devuelve la fila del evento con una
     lista blanca (`COLS_PDF`), el checklist sin `notas`, solo `{id, nombre}` de los responsables (mismo criterio que `list_equipo_mercadeo()`), los adjuntos y las fotos con URL firmada de
-    lectura de 10 min. Si fallan las fotos, el PDF sale igual y lo dice. No salen ni la evidencia de cada actividad (0041) ni los asistentes (0042). El PDF de pqrs sí muestra
-    la evidencia de las actividades (dic-2026); aquí no, porque el puente no la entrega (es interna de Mercadeo) y `solicitud` solo dibuja esa sección si recibe `vistasActividades`.
+    lectura de 10 min. Si fallan las fotos, el PDF sale igual y lo dice. No salen los asistentes (0042). **La evidencia de cada actividad (0041) SÍ sale** (decisión del usuario,
+    2026-12-01): el puente la pone dentro de cada fila del checklist (`archivos` con URL firmada de 10 min, o `archivos_error`), `solicitud-evento` la reenvía sin cambios (pasa
+    `checklist` tal cual) y `ver` arma `vistasActividades` para la sección «Evidencia de las actividades», igual que en pqrs.
   - **`js/eventos-pdf.js` es COPIA de `js/panel/eventos-pdf.js` de panel-pqrs**: los ayudantes de texto, `reducirImagen`, el bloque de vista previa de adjuntos (`PDFJS` … `prepararAdjuntos`), `solicitud`, `avisoPestana` y `nombreArchivo` son copia exacta
     (comprobado: mismos bytes del PDF que pqrs en 6 casos, salvo la fecha interna del archivo). Solo cambian `ver` (recibe `cargar`, que llama a la acción `pdf`) y `cargarFotos` (descarga de
     las URL firmadas con `fetch`); los catálogos los pasa `solicitudes-eventos.js` (`EV_OBJETIVOS`…), no hay otra copia. **Si cambias el PDF en pqrs, copia el cambio aquí** y, si usa otra
