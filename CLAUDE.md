@@ -201,7 +201,7 @@ Mismo patrón que «Solicitudes a Mercadeo» (`solicitudes-mercadeo.*`): aprobac
     habilitado el PDF del evento») → acción `pdf` del puente `solicitud-evento-pedidos` de pqrs, que filtra por `id` **y** `origen_ref` = la solicitud y devuelve la fila del evento con una
     lista blanca (`COLS_PDF`), el checklist sin `notas`, solo `{id, nombre}` de los responsables (mismo criterio que `list_equipo_mercadeo()`), los adjuntos y las fotos con URL firmada de
     lectura de 10 min. Si fallan las fotos, el PDF sale igual y lo dice. No salen ni la evidencia de cada actividad (0041) ni los asistentes (0042), que tampoco están en el PDF de pqrs.
-  - **`js/eventos-pdf.js` es COPIA de `js/panel/eventos-pdf.js` de panel-pqrs**: los ayudantes de texto, `reducirImagen`, `solicitud`, `avisoPestana` y `nombreArchivo` son copia exacta
+  - **`js/eventos-pdf.js` es COPIA de `js/panel/eventos-pdf.js` de panel-pqrs**: los ayudantes de texto, `reducirImagen`, el bloque de vista previa de adjuntos (`PDFJS` … `prepararAdjuntos`), `solicitud`, `avisoPestana` y `nombreArchivo` son copia exacta
     (comprobado: mismos bytes del PDF que pqrs en 6 casos, salvo la fecha interna del archivo). Solo cambian `ver` (recibe `cargar`, que llama a la acción `pdf`) y `cargarFotos` (descarga de
     las URL firmadas con `fetch`); los catálogos los pasa `solicitudes-eventos.js` (`EV_OBJETIVOS`…), no hay otra copia. **Si cambias el PDF en pqrs, copia el cambio aquí** y, si usa otra
     columna de `mercadeo_eventos`, agrégala a `COLS_PDF` del puente. Abre en pestaña nueva (dentro del clic; si el navegador la bloquea, se descarga) con jsPDF 2.5.2 + autotable 3.8.4.
@@ -213,6 +213,12 @@ Mismo patrón que «Solicitudes a Mercadeo» (`solicitudes-mercadeo.*`): aprobac
     la pestaña cerrada y aviso, doble clic, HTML en el nombre); la acción `pdf` del puente en Node con Supabase simulado (24 casos: filtro por solicitud, lista blanca, sin notas,
     responsables sin lector ni otros módulos, nombre vacío → correo, URL firmadas, fallas de fotos/firma/usuarios); y la consulta de `COLS_PDF` contra la base real de pqrs.
     **No se probó** con las funciones desplegadas ni con usuarios reales (ni las fotos reales de Storage).
+  - **Vista previa de los adjuntos** (dic-2026, copiada de pqrs): bajo la lista de «Archivos adjuntos», un facsímil de cada uno, tres por fila: la imagen, o la PRIMERA página del
+    PDF (pdf.js 3.11.174 de cdn.jsdelivr.net, cargado solo si hay un PDF; scripts normales y el worker cargado como script, así pdf.js no crea Web Worker; `isEvalSupported: false`,
+    que cierra CVE-2024-4367; `intent: 'print'` porque con la pestaña del PDF delante esta queda en segundo plano y el modo normal, con requestAnimationFrame, se colgaba). Excel,
+    Word y demás salen como ficha con el tipo. El puente entrega cada adjunto con `tipo_mime` y URL firmada de 10 min; `ver` los descarga con `fetch`. **Los usuarios de Pedidos ven
+    ahora la primera página de cada adjunto del evento, también los que subió Mercadeo.** Probado con la CSP real de `solicitudes-eventos.html` (sin violaciones; PDF con fuentes
+    estándar, PDF real, PNG, XLSX, sin URL, 404). No probado con la función desplegada.
 - **Logística y presencialidad**: las opciones (`registros`, `coordinacion_logistica`, `plataforma_virtual`, `presencia_mercadeo` = «Se solicita presencia de Mercadeo»)
   viven en TRES sitios que hay que mantener iguales: `EV_LOGISTICA` (solicitudes-eventos.js), `LOGISTICA` en la función `solicitud-evento` y, en panel-pqrs,
   `LOGISTICA` de `solicitud-evento-pedidos` + el CHECK `mercadeo_eventos_logistica_check` y el brief (migración 0034) + la lista `CAT.LOGISTICA` de `js/panel/eventos-pdf.js` (única copia en panel-pqrs; la usan Eventos, el PDF y el Tablero).
