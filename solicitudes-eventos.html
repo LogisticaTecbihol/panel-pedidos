@@ -53,6 +53,12 @@
   .sm-det h4 { margin: 14px 0 6px; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.3px; color: #4a5568; }
   .sm-det .kv { display: grid; grid-template-columns: 170px 1fr; gap: 4px 12px; font-size: 0.86rem; }
   .sm-det .kv span.k { color: #718096; }
+  .sm-asis-wrap { max-height: 360px; overflow: auto; border: 1px solid #e2e8f0; border-radius: 8px; margin-top: 6px; }
+  .sm-asis-wrap table { border: none; font-size: 0.78rem; }
+  .sm-asis-wrap th { position: sticky; top: 0; z-index: 1; background: #edf2f7; white-space: nowrap; }
+  .sm-asis-wrap th, .sm-asis-wrap td { padding: 5px 7px; border-bottom: 1px solid #edf2f7; text-align: left; vertical-align: top; }
+  .sm-asis-wrap td.n { color: #718096; text-align: right; }
+  .sm-asis-wrap .sub { font-size: 0.72rem; color: #718096; }
   .sm-hist { list-style: none; margin: 0; padding: 0; }
   .sm-hist li { padding: 8px 10px; border-left: 3px solid #cbd5e0; background: #f7fafc; margin-bottom: 6px; border-radius: 0 6px 6px 0; font-size: 0.84rem; }
   .sm-hist li.resp { border-left-color: #1a5276; background: #ebf5fb; }
@@ -439,7 +445,7 @@
       <br>
       <strong>✏️ Editar:</strong> puedes modificar tu solicitud hasta que Mercadeo la apruebe. <strong>💬 Observación:</strong> después de eso, escríbele a Mercadeo lo que necesites aclarar o ajustar.
       <br>
-      <strong>📋 Base de datos de asistentes:</strong> tras el evento debes entregarla a Mercadeo en máximo 3 días hábiles. Queda como recibida cuando Mercadeo registra la planilla de asistencia.
+      <strong>📋 Base de datos de asistentes:</strong> tras el evento debes entregarla a Mercadeo en máximo 3 días hábiles. Queda como recibida cuando Mercadeo registra la planilla de asistencia; la lista registrada se ve en el detalle de la solicitud y en el PDF.
     </div>
     <div id="sm-aviso-mercadeo" class="sm-warn" style="display:none;margin:12px 16px 0">
       No se pudo consultar el estado en Mercadeo en este momento; las solicitudes aprobadas aparecen como “Aprobada”.
@@ -554,7 +560,7 @@
 <!-- PDF del evento (el mismo de Eventos de Mercadeo en panel-pqrs): jsPDF + autotable, igual que pqrs -->
 <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
-<script src="js/eventos-pdf.js?v=20261201f"></script>
-<script src="js/solicitudes-eventos.js?v=20261201b"></script>
+<script src="js/eventos-pdf.js?v=20261201g"></script>
+<script src="js/solicitudes-eventos.js?v=20261201c"></script>
 </body>
 </html>

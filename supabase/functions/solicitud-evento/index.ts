@@ -38,7 +38,9 @@
 //   rechazar     -> (aprobadores) rechaza con motivo
 //   archivo_url  -> URL temporal para abrir un adjunto (aprobador, solicitante o a_nombre_de)
 //   pdf          -> datos del PDF del evento en Mercadeo (el mismo de panel-pqrs; lo arma js/eventos-pdf.js) para
-//                   el aprobador, el solicitante o a_nombre_de. Solo si la solicitud ya tiene evento allá.
+//                   el aprobador, el solicitante o a_nombre_de. Solo si la solicitud ya tiene evento allá. Incluye el
+//                   Registro de asistentes completo (`asistentes`, con cédula, teléfono y correo: decisión del usuario,
+//                   2026-12-01), que el detalle de la solicitud también muestra y descarga a Excel.
 //
 // Secretos de ESTE proyecto (supabase secrets set ...): PQRS_BRIDGE_SECRET (ya existe; el mismo valor que
 // PEDIDOS_BRIDGE_SECRET en pqrs). Opcional: PQRS_EVENTO_BRIDGE_URL (por defecto, la función de pqrs de producción).
@@ -1071,7 +1073,7 @@ serve(async (req) => {
 
       case 'pdf': {
         // Todo lo que imprime el PDF del evento en Mercadeo (formato MC-ISO-FO01: secciones, estado, checklist sin notas,
-        // adjuntos y fotos con URL firmada de 10 min). Mismo permiso que abrir los adjuntos de la solicitud.
+        // adjuntos y fotos con URL firmada de 10 min, y la lista de asistentes). Mismo permiso que abrir los adjuntos de la solicitud.
         const id = uuid(body.id, 'id')
         const r = await filaPorId(id)
         if (!r) throw new Rechazo('Solicitud no encontrada', 404)
@@ -1098,6 +1100,9 @@ serve(async (req) => {
           adjuntos: f.adjuntos || [],
           fotos: f.fotos || [],
           fotos_error: f.fotos_error || '',
+          // Registro de asistentes (todos los datos de la planilla). Con el puente anterior no llega: lista vacía, sin error.
+          asistentes: Array.isArray(f.asistentes) ? f.asistentes : [],
+          asistentes_error: f.asistentes_error || '',
         })
       }
 

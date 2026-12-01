@@ -1,7 +1,7 @@
 // PDF de una solicitud de evento (formato MC-ISO-FO01): COPIA del PDF del módulo Eventos de Mercadeo de panel-pqrs
 // (js/panel/eventos-pdf.js), para que Solicitudes de Eventos muestre el MISMO documento: estado y aprobaciones, las secciones
-// 1–5 del formato, archivos adjuntos, el checklist de actividades de Mercadeo con su avance (sin las notas internas) y el
-// registro fotográfico del evento.
+// 1–5 del formato, archivos adjuntos, el checklist de actividades de Mercadeo con su avance (sin las notas internas), el
+// registro de asistentes (todos los datos de la planilla, decisión del 2026-12-01) y el registro fotográfico del evento.
 //
 // `L`, `vacio`, `fecha`, `p2`, `fechaHora`, `hhmm`, `monto`, `tam`, `etiqueta`, `marcados`, `reducirImagen`, el bloque «Vista previa
 // de los archivos adjuntos» (de `PDFJS` a `prepararAdjuntos`: la imagen o la primera página de cada adjunto, con pdf.js sin worker ni eval,
@@ -188,7 +188,9 @@ var EVENTO_PDF = (function () {
   //         vistasActividades: [{ actividad (texto), vistas: [resultado de prepararAdjuntos] }] (evidencia del checklist; opcional,
   //         vistasActividadesError: texto si no se pudo consultar),
   //         fotos: [{ data (dataURL JPEG) | error (texto), w, h, nombre_original, subido_por_nombre, creado_en }] o null si no se
-  //         pudieron consultar (fotosError: texto), generadoPor (texto), ahora (Date) }
+  //         pudieron consultar (fotosError: texto),
+  //         asistentes: [{ nombre, cedula, cultivo, municipio, departamento, vereda, hectareas, telefono, correo, usa_organicos }]
+  //         (Registro de asistentes; opcional, asistentesError: texto si no se pudo consultar), generadoPor (texto), ahora (Date) }
   function solicitud(ctx) {
     var JsPDF = window.jspdf && window.jspdf.jsPDF;
     if (!JsPDF) throw new Error('La librería de PDF aún no cargó. Intenta de nuevo en unos segundos.');
@@ -281,7 +283,7 @@ var EVENTO_PDF = (function () {
     if (e.estado === 'realizada' || e.estado === 'cerrada') {
       filasEstado.push(['Base de datos de asistentes', e.bd_no_aplica ? 'No aplica' : (e.bd_asistentes_fecha ? 'Recibida el ' + fecha(e.bd_asistentes_fecha) : 'Pendiente')]);
     }
-    // Personas digitadas en el Registro de asistentes (migración 0042). Solo el número: los datos personales no salen en el PDF.
+    // Personas digitadas en el Registro de asistentes (migración 0042); la lista completa va en su sección, «Registro de asistentes».
     // No es una columna: la agrega quien arma el PDF (`ver`, o el puente para Pedidos). null = no se pudo consultar; 0 o sin dato = no sale.
     var nAsis = e.asistentes_registrados;
     if (nAsis === null) filasEstado.push(['Asistentes registrados', 'No se pudo consultar']);
@@ -405,6 +407,37 @@ var EVENTO_PDF = (function () {
       evid.forEach(function (g, gi) {
         cuadricula(g.vistas, 'Actividad: ' + L(g.actividad) + '  (' + g.vistas.length + (g.vistas.length === 1 ? ' archivo' : ' archivos') + ')', 'actividad' + gi + '_');
       });
+    }
+
+    // ── Registro de asistentes (migraciones 0042 y 0051): la planilla de asistencia digitada por Mercadeo, con todos sus datos (decisión del
+    // usuario, 2026-12-01: también en el PDF de Pedidos). Solo sale si quien arma el PDF entrega la lista y hay alguien, o si no se pudo consultar.
+    var asis = ctx.asistentes || [];
+    if (asis.length || ctx.asistentesError) {
+      titulo('Registro de asistentes' + (asis.length ? '  (' + asis.length.toLocaleString('es-CO') + (asis.length === 1 ? ' persona' : ' personas') + ')' : ''));
+      if (ctx.asistentesError) {
+        doc.setFont('helvetica', 'italic'); doc.setFontSize(8.5); doc.setTextColor(120);
+        doc.text('No se pudo consultar la lista de asistentes: ' + L(ctx.asistentesError), M, y + 2);
+        y += 8; doc.setTextColor(30);
+      } else {
+        doc.autoTable({
+          startY: y, theme: 'grid', margin: { left: M, right: M },
+          styles: { fontSize: 6.8, cellPadding: 1, textColor: 30, lineColor: [200, 205, 210], overflow: 'linebreak' },
+          headStyles: { fillColor: AZUL, textColor: 255, fontSize: 6.8 },
+          head: [['No.', 'Nombre completo', 'Cédula', 'Cultivo', 'Municipio', 'Vereda o ubicación', 'Ha', 'Teléfono', 'Correo', 'Orgánicos']],
+          columnStyles: {
+            0: { cellWidth: 7, halign: 'right' }, 1: { cellWidth: 30 }, 2: { cellWidth: 17 }, 3: { cellWidth: 17 }, 4: { cellWidth: 22 },
+            5: { cellWidth: 20 }, 6: { cellWidth: 9, halign: 'right' }, 7: { cellWidth: 18 }, 8: { cellWidth: 30 }, 9: { cellWidth: 15, halign: 'center' },
+          },
+          body: asis.map(function (a, k) {
+            return [String(k + 1), vacio(a.nombre), vacio(a.cedula), vacio(a.cultivo),
+              a.municipio ? L(a.municipio) + (a.departamento ? '\n' + L(a.departamento) : '') : '-',
+              vacio(a.vereda),
+              a.hectareas === null || a.hectareas === undefined ? '-' : Number(a.hectareas).toLocaleString('es-CO', { maximumFractionDigits: 2 }),
+              vacio(a.telefono), vacio(a.correo), a.usa_organicos === true ? 'Sí' : a.usa_organicos === false ? 'No' : '-'];
+          }),
+        });
+        y = doc.lastAutoTable.finalY + 6;
+      }
     }
 
     // ── Registro fotográfico (fotos de soporte del evento realizado, migración 0047) ──
@@ -531,6 +564,8 @@ var EVENTO_PDF = (function () {
         empresa: (EMPRESA_T[e.empresa] || e.empresa) + (e.empresa === 'OTROS' && e.empresa_otra ? ': ' + e.empresa_otra : ''),
         checklist: chk, adjuntos: r.adjuntos || [], vistasAdjuntos: vistas, vistasActividades: vistasAct, vistasActividadesError: vistasActError,
         equipo: r.equipo || [], fotos: fotos, fotosError: r.fotos_error || '',
+        // Registro de asistentes completo (acción `pdf` del puente de pqrs, v11); con un puente anterior no llega y la sección no sale.
+        asistentes: r.asistentes || [], asistentesError: r.asistentes_error || '',
         generadoPor: o.generadoPor || '', ahora: new Date(),
       });
       if (w) w.location.href = doc.output('bloburl');

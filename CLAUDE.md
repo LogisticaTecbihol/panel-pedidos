@@ -196,6 +196,14 @@ Mismo patrón que «Solicitudes a Mercadeo» (`solicitudes-mercadeo.*`): aprobac
   (`bd_asistentes_fecha` / `bd_no_aplica`, que `mapFila` y la acción `pdf` pasan tal cual). Desde la migración 0049 de panel-pqrs (2026-12-01) la fecha se llena sola cuando Mercadeo
   registra la planilla de asistencia de un evento Realizado (el día del primer asistente registrado desde el día del evento; Mercadeo la puede corregir o marcar «no aplica»). Por eso
   aquí no cambió código: SE-3 (EV-5) y SE-2 (EV-6) pasaron solas a «Recibida el 30/11/2026». Solo cambió la ayuda de la página («📋 Base de datos de asistentes»), que se lo explica al solicitante.
+- **Asistentes registrados** (decisión del usuario, 2026-12-01): la planilla de asistencia que digita Mercadeo (Registro de asistentes de panel-pqrs, migraciones 0042 y 0051) se ve aquí
+  COMPLETA, con cédula, teléfono y correo, para quien ve el PDF del evento (solicitante, a nombre de quién y aprobadores; `solicitud-evento` lo comprueba como en `pdf`). Tres lugares: la sección
+  «Asistentes registrados» del detalle de la solicitud (`evPintarAsistentesMercadeo`: tabla con scroll y encabezado fijo, aviso de uso de datos personales), su «⬇ Descargar para Excel»
+  (`evDescargarAsistentesCsv`: CSV con `;` y BOM, las mismas columnas que la descarga de pqrs, con la protección contra fórmulas) y la sección «Registro de asistentes» del PDF (de `solicitud`, copiada
+  de pqrs; `ver` pasa `r.asistentes`). Solo lectura: corregir o agregar es de Mercadeo. Llega en la MISMA respuesta de la acción `pdf` que «Archivos del evento en Mercadeo» (el detalle ya la pedía al
+  abrirse): el puente v11 entrega `asistentes` (lista blanca, de a 1000) y `asistentes_error`, y `solicitud-evento` los reenvía. Desplegar primero el puente de pqrs y luego `solicitud-evento`; con el puente
+  anterior la sección dice «Mercadeo todavía no ha registrado asistentes». Desplegado el 2026-12-01: puente v11 en pqrs y `solicitud-evento` v12 aquí. Probado con un arnés de navegador con la CSP real de la página y una función simulada (tabla con HTML escapado, CSV con BOM y
+  fórmula neutralizada, PDF con la tabla, lista con error, `pdf` caído + Reintentar, lista vacía, función anterior sin el campo). **No probado contra el servidor real.**
 - **PDF del evento** (pedido 2026-12-01; botón «📄 PDF» en cada fila de «Mis solicitudes» y de «Aprobadas con Mercadeo», y «📄 Ver PDF» en el detalle): el MISMO PDF del módulo Eventos
   de panel-pqrs, formato MC-ISO-FO01 completo: estado y aprobaciones, secciones 1–5, archivos adjuntos, **checklist de actividades con responsable, fecha límite y quién la marcó** (sin
   las notas internas) y, en Realizada/Cerrada, el **registro fotográfico**. Decisiones del usuario: idéntico al de pqrs (con checklist y fotos); lo ven el solicitante, a nombre de quién
@@ -204,9 +212,8 @@ Mismo patrón que «Solicitudes a Mercadeo» (`solicitudes-mercadeo.*`): aprobac
   - **Cadena**: navegador → acción `pdf` de `solicitud-evento` (vuelve a comprobar el permiso y que haya evento; si pqrs aún no tiene la acción responde «Mercadeo todavía no tiene
     habilitado el PDF del evento») → acción `pdf` del puente `solicitud-evento-pedidos` de pqrs, que filtra por `id` **y** `origen_ref` = la solicitud y devuelve la fila del evento con una
     lista blanca (`COLS_PDF`), el checklist sin `notas`, solo `{id, nombre}` de los responsables (mismo criterio que `list_equipo_mercadeo()`), los adjuntos y las fotos con URL firmada de
-    lectura de 10 min. Si fallan las fotos, el PDF sale igual y lo dice. De los asistentes (0042) solo sale el NÚMERO de registrados (fila «Asistentes registrados» de «Estado y
-    aprobaciones», si hay al menos uno): el puente (v10) lo pone dentro de `evento` como `asistentes_registrados` y `solicitud-evento` lo reenvía sin cambios; nombres, cédulas,
-    teléfonos y correos no salen de pqrs. **La evidencia de cada actividad (0041) SÍ sale** (decisión del usuario,
+    lectura de 10 min. Si fallan las fotos, el PDF sale igual y lo dice. Del Registro de asistentes (0042) sale el número (fila «Asistentes registrados» de «Estado y aprobaciones»,
+    `evento.asistentes_registrados`, puente v10) y, desde el 2026-12-01, la LISTA COMPLETA (ver «Asistentes registrados» más abajo). **La evidencia de cada actividad (0041) SÍ sale** (decisión del usuario,
     2026-12-01): el puente la pone dentro de cada fila del checklist (`archivos` con URL firmada de 10 min, o `archivos_error`), `solicitud-evento` la reenvía sin cambios (pasa
     `checklist` tal cual) y `ver` arma `vistasActividades` para la sección «Evidencia de las actividades», igual que en pqrs.
   - **`js/eventos-pdf.js` es COPIA de `js/panel/eventos-pdf.js` de panel-pqrs**: los ayudantes de texto, `reducirImagen`, el bloque de vista previa de adjuntos (`PDFJS` … `prepararAdjuntos`), `solicitud`, `avisoPestana` y `nombreArchivo` son copia exacta

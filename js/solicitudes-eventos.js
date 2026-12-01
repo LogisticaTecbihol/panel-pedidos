@@ -1412,6 +1412,7 @@ function evVerDetalle(origen, i, enfocarObs) {
       : '') +
     '<h4>Archivos enviados</h4>' + (adjuntos ? '<ul style="margin:0;padding-left:18px">' + adjuntos + '</ul>' : '<div class="sm-hint">Sin archivos.</div>') +
     (s.evento_mercadeo ? '<h4>Archivos del evento en Mercadeo</h4><div id="sm-arch-merc"></div>' : '') +
+    (s.evento_mercadeo ? '<h4>Asistentes registrados</h4><div id="sm-asis-merc"></div>' : '') +
     '<h4>Seguimiento</h4>' + (historial ? '<ul class="sm-hist">' + historial + '</ul>' : '<div class="sm-hint">Sin novedades.</div>') +
     (s.puede_observar && origen !== 'pend' ? evObservacionHtml() : '');
 
@@ -1527,6 +1528,7 @@ function evGruposArchivosMercadeo(r, s) {
 }
 
 function evPintarArchivosMercadeo() {
+  evPintarAsistentesMercadeo();
   var box = evEl('sm-arch-merc'), st = _ev.archMerc;
   if (!box || !st) return;
   if (st.cargando && !st.grupos) { box.innerHTML = '<div class="sm-hint">Cargando…</div>'; return; }
@@ -1551,13 +1553,16 @@ function evPintarArchivosMercadeo() {
 async function evCargarArchivosMercadeo(s, forzar) {
   var st = _ev.archMerc;
   if (!forzar && st && st.id === s.id && !st.error && st.grupos && Date.now() - st.cargadoEn < EV_ARCH_VIGENCIA_MS) { evPintarArchivosMercadeo(); return st; }
-  st = _ev.archMerc = { id: s.id, cargando: true, error: '', grupos: null, avisos: [], cargadoEn: 0 };
+  st = _ev.archMerc = { id: s.id, cargando: true, error: '', grupos: null, avisos: [], cargadoEn: 0, asistentes: null, asistentesError: '', evento: s.evento_mercadeo };
   evPintarArchivosMercadeo();
   try {
     var r = await evInvocar({ action: 'pdf', id: s.id });
     if (_ev.archMerc !== st) return st;   // se abrió otra solicitud mientras cargaba
     var g = evGruposArchivosMercadeo(r, s);
     st.grupos = g.grupos; st.avisos = g.avisos; st.cargadoEn = Date.now();
+    st.asistentes = Array.isArray(r.asistentes) ? r.asistentes : [];
+    st.asistentesError = r.asistentes_error || '';
+    st.nombreEvento = (r.evento && r.evento.nombre) || s.nombre_evento || '';
   } catch (e) {
     if (_ev.archMerc !== st) return st;
     st.error = (e && e.message) || 'error desconocido';
@@ -1597,6 +1602,72 @@ async function evDescargarArchivoMercadeo(gi, ai, btn) {
   } finally {
     btn.disabled = false; btn.textContent = '⬇ Descargar';
   }
+}
+
+// ── Asistentes registrados (Registro de asistentes de Mercadeo, migraciones 0042 y 0051 de panel-pqrs) ──
+// La planilla de asistencia que digita Mercadeo, con TODOS sus datos (cédula, teléfono y correo incluidos): decisión del usuario, 2026-12-01,
+// para quien ve el PDF del evento (solicitante, a nombre de quién y aprobadores; la función lo vuelve a comprobar). Llega en la misma respuesta
+// de la acción `pdf` que los archivos (`asistentes`), así que se carga y se reintenta con ellos. Solo lectura: agregar o corregir es de Mercadeo.
+function evHa(v) { return v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('es-CO', { maximumFractionDigits: 2 }); }
+function evSiNo(v) { return v === true ? 'Sí' : v === false ? 'No' : ''; }
+
+function evPintarAsistentesMercadeo() {
+  var box = evEl('sm-asis-merc'), st = _ev.archMerc;
+  if (!box || !st) return;
+  if (st.cargando && !st.asistentes) { box.innerHTML = '<div class="sm-hint">Cargando…</div>'; return; }
+  if (st.error) {
+    box.innerHTML = '<div class="sm-hint" style="color:#c0392b">No se pudo cargar la lista: ' + escHtml(st.error) + '</div>' +
+      '<button type="button" class="btn-ver" data-ev-arch-reintentar="1" style="padding:2px 10px;margin-top:4px">Reintentar</button>';
+    return;
+  }
+  if (st.asistentesError) { box.innerHTML = '<div class="sm-hint" style="color:#c0392b">No se pudo traer la lista de asistentes (' + escHtml(st.asistentesError) + ').</div>'; return; }
+  var l = st.asistentes || [];
+  if (!l.length) { box.innerHTML = '<div class="sm-hint">Mercadeo todavía no ha registrado asistentes de este evento.</div>'; return; }
+  var celda = function (v) { return v === null || v === undefined || v === '' ? '<span style="color:#a0aec0">—</span>' : escHtml(String(v)); };
+  box.innerHTML =
+    '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
+      '<span style="font-size:0.86rem"><strong>' + l.length.toLocaleString('es-CO') + '</strong> ' + (l.length === 1 ? 'persona registrada' : 'personas registradas') + ' en la planilla de asistencia</span>' +
+      '<button type="button" class="btn-ver" data-ev-asis-csv="1" style="padding:2px 10px" title="Descarga la lista con las mismas columnas de la planilla (se abre en Excel)">⬇ Descargar para Excel</button>' +
+    '</div>' +
+    '<div class="sm-hint">Datos personales de los asistentes: úsalos solo para el seguimiento del evento. Si algo está mal, pídele a Mercadeo que lo corrija.</div>' +
+    '<div class="sm-asis-wrap"><table><thead><tr><th>No.</th><th>Nombre completo</th><th>Cédula</th><th>Cultivo</th><th>Municipio</th><th>Vereda o ubicación</th>' +
+      '<th>Ha</th><th>Teléfono</th><th>Correo</th><th title="¿Ha usado productos orgánicos / biorracionales?">¿Orgánicos?</th></tr></thead><tbody>' +
+    l.map(function (a, k) {
+      return '<tr><td class="n">' + (k + 1) + '</td><td><strong>' + celda(a.nombre) + '</strong></td><td>' + celda(a.cedula) + '</td><td>' + celda(a.cultivo) + '</td>' +
+        '<td>' + (a.municipio ? escHtml(a.municipio) + (a.departamento ? '<div class="sub">' + escHtml(a.departamento) + '</div>' : '') : celda(null)) + '</td>' +
+        '<td>' + celda(a.vereda) + '</td><td class="n">' + celda(evHa(a.hectareas)) + '</td><td style="white-space:nowrap">' + celda(a.telefono) + '</td>' +
+        '<td>' + celda(a.correo) + '</td><td>' + celda(evSiNo(a.usa_organicos)) + '</td></tr>';
+    }).join('') +
+    '</tbody></table></div>';
+}
+
+// CSV con ; y BOM (lo que abre bien Excel en español), las mismas columnas que la descarga del Registro de asistentes en panel-pqrs.
+function evCsvCelda(v) {
+  var t = v === null || v === undefined ? '' : String(v);
+  // Excel evalúa como fórmula lo que empieza por = + - @: se antepone un apóstrofo (salvo números y teléfonos).
+  if (/^[=@\t\r]/.test(t) || (/^[+-]/.test(t) && !/^[+-]?[\d\s().-]+$/.test(t))) t = "'" + t;
+  if (/[";\r\n]/.test(t)) t = '"' + t.replace(/"/g, '""') + '"';
+  return t;
+}
+function evDescargarAsistentesCsv() {
+  var st = _ev.archMerc;
+  if (!st || !st.asistentes || !st.asistentes.length) { showToast('No hay asistentes para descargar', '#e74c3c'); return; }
+  var cols = ['No.', 'Nombre completo', 'Número de cédula', 'Cultivo principal', 'Municipio', 'Departamento', 'Vereda o ubicación', 'Número de hectáreas',
+    'Teléfono', 'Correo electrónico', '¿Ha usado productos orgánicos/biorracionales?'];
+  var lineas = [cols.map(evCsvCelda).join(';')];
+  st.asistentes.forEach(function (a, i) {
+    lineas.push([i + 1, a.nombre, a.cedula, a.cultivo, a.municipio, a.departamento, a.vereda,
+      a.hectareas === null || a.hectareas === undefined ? '' : String(a.hectareas).replace('.', ','),
+      a.telefono, a.correo, evSiNo(a.usa_organicos)].map(evCsvCelda).join(';'));
+  });
+  var slug = String(st.nombreEvento || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'evento';
+  var blob = new Blob(['\uFEFF' + lineas.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+  var u = URL.createObjectURL(blob);
+  var link = document.createElement('a');
+  link.href = u; link.download = 'asistentes_EV-' + (st.evento || '') + '_' + slug + '.csv'; link.style.display = 'none';
+  document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
 }
 
 // ── PDF del evento (el mismo de Eventos de Mercadeo en panel-pqrs) ──
@@ -1678,6 +1749,7 @@ document.addEventListener('click', function (e) {
     evDescargarArchivoMercadeo(Number(ga[0]), Number(ga[1]), arch);
     return;
   }
+  if (t.closest('[data-ev-asis-csv]')) { evDescargarAsistentesCsv(); return; }
   if (t.closest('[data-ev-arch-reintentar]')) {
     var dr = _ev.detalle, sr = dr ? evListaDe(dr.origen)[dr.idx] : null;
     if (sr) evCargarArchivosMercadeo(sr, true);
