@@ -15,8 +15,10 @@
 // Storage de pqrs con URLs firmadas que entrega la función (la clave anon de pqrs es pública; por sí sola no da
 // acceso a nada).
 // El campo opcional «Productos relacionados» (paso 3) es el componente compartido de productos-solicitud.js (psCrear).
+// Una solicitud que ya llegó a Mercadeo (tiene evento EV-n, en cualquier estado) trae el botón «📄 PDF»: el MISMO PDF del
+// módulo Eventos de panel-pqrs (formato completo, estado, checklist de actividades y fotos), armado con eventos-pdf.js.
 // Depende de: _sb, _authReady, EMPRESAS_HOLDING, escHtml, showToast, fmtDate, today, isBackdropClick
-// (shared.js), AUTH (auth.js), colombia-geo.js y productos-solicitud.js.
+// (shared.js), AUTH (auth.js), colombia-geo.js, productos-solicitud.js y eventos-pdf.js.
 
 var EV_PQRS_URL = 'https://kvfqcymeihglohkcckdp.supabase.co';
 var EV_PQRS_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt2ZnFjeW1laWhnbG9oa2Nja2RwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0OTQyNjksImV4cCI6MjEwNTA3MDI2OX0.kdutwtsqpUDC6v9r7FPWTSKLFW62SMGy_1F41Fcv8Mk';
@@ -78,6 +80,7 @@ var _ev = {
   clientes: null,     // clientes para buscar al distribuidor/cliente del lugar [{ cliente, nit, municipio, departamento, norm, nitDig }]
   distSel: null,      // cliente elegido de la lista (para limpiar el NIT si se cambia el nombre)
   productos: null,    // campo «Productos relacionados» (psCrear, productos-solicitud.js)
+  pdfEnCurso: false,  // candado: un PDF a la vez (cada uno abre una pestaña)
   pqrs: null
 };
 
@@ -1150,7 +1153,7 @@ function evRenderLista() {
       '<td>' + escHtml(fmtDate(s.fecha_evento)) + '</td>' +
       '<td>' + evAnticipacionHtml(s) + '</td>' +
       '<td>' + evBadgesEstado(s) + '</td>' +
-      '<td><button class="btn-ver" type="button" data-ev-ver="mis:' + i + '">Ver</button>' +
+      '<td><button class="btn-ver" type="button" data-ev-ver="mis:' + i + '">Ver</button>' + evBotonPdf('mis', i, s) +
       (s.puede_observar ? ' <button class="btn-ver" type="button" style="background:#2c7a7b" title="Dejarle una observación a Mercadeo" data-ev-ver="mis:' + i + ':obs">💬 Observación</button>' : '') +
       (s.puede_editar ? ' <button class="btn-ver" type="button" style="background:#b7791f" data-ev-editar="' + i + '">' + evTextoEditar(s) + '</button>' : '') +
       '</td></tr>';
@@ -1227,7 +1230,7 @@ function evRenderAprobadas() {
       '<td>' + evEmpresaDe(s) + '</td>' +
       '<td>' + escHtml(fmtDate(s.fecha_evento)) + '</td>' +
       '<td>' + (s.estado ? '<span class="badge ' + evEstadoDe(key).cls + '">' + escHtml(evEstadoDe(key).t) + '</span>' : '—') + '</td>' +
-      '<td><button class="btn-ver" type="button" data-ev-ver="apr:' + i + '">Ver</button> ' +
+      '<td><button class="btn-ver" type="button" data-ev-ver="apr:' + i + '">Ver</button>' + evBotonPdf('apr', i, s) + ' ' +
       '<button class="btn-ver" type="button" style="background:#2c7a7b" title="Dejarle una observación a Mercadeo" data-ev-ver="apr:' + i + ':obs">💬 Observación</button></td>' +
       '</tr>';
   }).join('');
@@ -1418,6 +1421,8 @@ function evVerDetalle(origen, i, enfocarObs) {
   } else if (origen === 'mis' && s.puede_editar) {
     acc += '<button class="btn-confirm" type="button" style="background:#b7791f" data-ev-editar="' + i + '">' + evTextoEditar(s) + '</button>';
   }
+  if (s.evento_mercadeo) acc = '<button class="btn-confirm" type="button" style="background:#1a5276" data-ev-pdf="' + origen + ':' + i + '" title="' +
+    escHtml(evTituloPdf(s)) + '">📄 Ver PDF</button>' + (acc ? ' ' + acc : '');
   evEl('sm-det-acciones').innerHTML = acc;
   evEl('sm-overlay').classList.add('show');
   if (enfocarObs && evEl('sm-obs-txt')) {
@@ -1492,6 +1497,40 @@ async function evAbrirAdjunto(origen, i, k) {
 
 function evCerrarDetalle() { evEl('sm-overlay').classList.remove('show'); _ev.detalle = null; }
 
+// ── PDF del evento (el mismo de Eventos de Mercadeo en panel-pqrs) ──
+// Solo si la solicitud ya llegó a Mercadeo (evento_mercadeo = N° EV), en cualquier estado. La función vuelve a
+// comprobar el permiso (solicitante, a nombre de quién o aprobador) y lo trae todo del puente de pqrs.
+function evTituloPdf(s) {
+  return 'PDF completo del evento EV-' + s.evento_mercadeo + ' en Mercadeo: formato, estado, actividades y fotos';
+}
+
+function evBotonPdf(origen, i, s) {
+  if (!s.evento_mercadeo) return '';
+  return ' <button class="btn-ver" type="button" style="background:#1a5276" title="' + escHtml(evTituloPdf(s)) + '" data-ev-pdf="' +
+    origen + ':' + i + '">📄 PDF</button>';
+}
+
+// Hay que llamarla dentro del clic: EVENTO_PDF.ver abre la pestaña antes de esperar nada (si no, el navegador la bloquea).
+async function evVerPdf(origen, i) {
+  var s = evListaDe(origen)[i];
+  if (!s || !s.evento_mercadeo) return;
+  if (_ev.pdfEnCurso) { showToast('Ya se está generando un PDF; espera un momento.', '#e67e22'); return; }
+  if (typeof EVENTO_PDF === 'undefined') { showToast('El generador de PDF no cargó; recarga la página.', '#e74c3c'); return; }
+  _ev.pdfEnCurso = true;
+  try {
+    await EVENTO_PDF.ver({
+      id: s.evento_mercadeo,
+      cargar: function () { return evInvocar({ action: 'pdf', id: s.id }); },
+      cat: { OBJETIVOS: EV_OBJETIVOS, CANALES: EV_CANALES, MATERIALES: EV_MATERIALES, LOGISTICA: EV_LOGISTICA },
+      generadoPor: _ev.ctx && _ev.ctx.yo ? _ev.ctx.yo.nombre : ''
+    });
+  } catch (e) {
+    showToast('No se pudo generar el PDF: ' + ((e && e.message) || 'error desconocido'), '#e74c3c');
+  } finally {
+    _ev.pdfEnCurso = false;
+  }
+}
+
 // ── Eventos ──
 document.addEventListener('click', function (e) {
   var t = e.target;
@@ -1525,6 +1564,12 @@ document.addEventListener('click', function (e) {
     return;
   }
   if (t.closest('[data-ev-obs-enviar]')) { evEnviarObservacion(); return; }
+  var pdf = t.closest('[data-ev-pdf]');
+  if (pdf) {
+    var q = pdf.getAttribute('data-ev-pdf').split(':');
+    evVerPdf(q[0], Number(q[1]));
+    return;
+  }
   var adj = t.closest('[data-ev-adj]');
   if (adj) {
     var a = adj.getAttribute('data-ev-adj').split(':');

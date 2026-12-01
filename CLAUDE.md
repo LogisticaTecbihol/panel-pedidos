@@ -159,7 +159,7 @@ Mismo patrón que «Solicitudes a Mercadeo» (`solicitudes-mercadeo.*`): aprobac
   solo las Edge Functions (service_role). Numeración visible `SE-<n>`. Todo el formulario normalizado viaja en `datos` (jsonb); columnas sueltas:
   empresa, nombre y fecha del evento, `fecha_radicacion`.
 - **Edge Functions** (`supabase/functions/`): `solicitud-evento` (`verify_jwt=true`; acciones `contexto`, `preparar`, `crear`, `reenviar`, `editar`,
-  `listar`, `pendientes`, `aprobadas`, `observar`, `aprobar`, `rechazar`, `archivo_url`) y `solicitud-evento-aviso` (`verify_jwt=false`, la llama pqrs
+  `listar`, `pendientes`, `aprobadas`, `observar`, `aprobar`, `rechazar`, `archivo_url`, `pdf`) y `solicitud-evento-aviso` (`verify_jwt=false`, la llama pqrs
   con `PQRS_BRIDGE_SECRET`; eventos `estado`, `respuesta`, `rechazo`). El puente hacia pqrs es `solicitud-evento-pedidos` (URL por defecto en el código;
   `PQRS_EVENTO_BRIDGE_URL` opcional); mismo secreto `PQRS_BRIDGE_SECRET` que ya usa Solicitudes a Mercadeo.
   **`ventas-evento-resumen`** (`verify_jwt=false`, mismo secreto; archivos `index.ts` + `calculo.js`): SOLO LECTURA. La llama la función `impacto-evento` de pqrs (Eventos > «Impacto en ventas») y le devuelve las
@@ -189,9 +189,30 @@ Mismo patrón que «Solicitudes a Mercadeo» (`solicitudes-mercadeo.*`): aprobac
 - **Alineado con panel-pqrs**: el formulario de Eventos de Mercadeo (`panel/eventos.html` + `js/panel/eventos.js` en panel-pqrs, migración 0035) tiene los mismos
   campos y reglas que este: empresa primero, área / plataforma / segmentación como listas con «Otros/Otra», y el lugar por partes (la única diferencia: allá
   «Distribuidor o cliente» es texto libre porque no tiene la lista de clientes). Si cambias uno de los dos formularios, cambia el otro.
-- **Avance del checklist de Mercadeo**: el equipo de Mercadeo gestiona cada evento con un checklist de actividades (panel-pqrs, migración 0036). Aquí solo se
-  muestra el AVANCE («3 de 5» + barra) en «Mis solicitudes» y en el detalle (`evAvanceMercadeoHtml`), que llega de la función puente en `actividades_total` /
-  `actividades_hechas` y que `solicitud-evento` (`mapFila`) pasa tal cual; nunca las actividades, notas ni responsables.
+- **Avance del checklist de Mercadeo**: el equipo de Mercadeo gestiona cada evento con un checklist de actividades (panel-pqrs, migración 0036). En las listas y el
+  detalle solo se muestra el AVANCE («3 de 5» + barra) en «Mis solicitudes» y en el detalle (`evAvanceMercadeoHtml`), que llega de la función puente en `actividades_total` /
+  `actividades_hechas` y que `solicitud-evento` (`mapFila`) pasa tal cual. Las actividades con su responsable salen SOLO en el PDF del evento (siguiente punto); las notas, nunca.
+- **PDF del evento** (pedido 2026-12-01; botón «📄 PDF» en cada fila de «Mis solicitudes» y de «Aprobadas con Mercadeo», y «📄 Ver PDF» en el detalle): el MISMO PDF del módulo Eventos
+  de panel-pqrs, formato MC-ISO-FO01 completo: estado y aprobaciones, secciones 1–5, archivos adjuntos, **checklist de actividades con responsable, fecha límite y quién la marcó** (sin
+  las notas internas) y, en Realizada/Cerrada, el **registro fotográfico**. Decisiones del usuario: idéntico al de pqrs (con checklist y fotos); lo ven el solicitante, a nombre de quién
+  se hizo y los aprobadores (mismo criterio que abrir los adjuntos); solo cuando la solicitud ya llegó a Mercadeo (`pqrs_evento_id`, que `mapFila` expone como `evento_mercadeo`), en
+  cualquier estado allá (también rechazada o cancelada); una «Por aprobar» o rechazada por el gerente no tiene PDF. Sin migración en ninguno de los dos proyectos.
+  - **Cadena**: navegador → acción `pdf` de `solicitud-evento` (vuelve a comprobar el permiso y que haya evento; si pqrs aún no tiene la acción responde «Mercadeo todavía no tiene
+    habilitado el PDF del evento») → acción `pdf` del puente `solicitud-evento-pedidos` de pqrs, que filtra por `id` **y** `origen_ref` = la solicitud y devuelve la fila del evento con una
+    lista blanca (`COLS_PDF`), el checklist sin `notas`, solo `{id, nombre}` de los responsables (mismo criterio que `list_equipo_mercadeo()`), los adjuntos y las fotos con URL firmada de
+    lectura de 10 min. Si fallan las fotos, el PDF sale igual y lo dice. No salen ni la evidencia de cada actividad (0041) ni los asistentes (0042), que tampoco están en el PDF de pqrs.
+  - **`js/eventos-pdf.js` es COPIA de `js/panel/eventos-pdf.js` de panel-pqrs**: los ayudantes de texto, `reducirImagen`, `solicitud`, `avisoPestana` y `nombreArchivo` son copia exacta
+    (comprobado: mismos bytes del PDF que pqrs en 6 casos, salvo la fecha interna del archivo). Solo cambian `ver` (recibe `cargar`, que llama a la acción `pdf`) y `cargarFotos` (descarga de
+    las URL firmadas con `fetch`); los catálogos los pasa `solicitudes-eventos.js` (`EV_OBJETIVOS`…), no hay otra copia. **Si cambias el PDF en pqrs, copia el cambio aquí** y, si usa otra
+    columna de `mercadeo_eventos`, agrégala a `COLS_PDF` del puente. Abre en pestaña nueva (dentro del clic; si el navegador la bloquea, se descarga) con jsPDF 2.5.2 + autotable 3.8.4.
+  - **CSP**: `solicitudes-eventos.html` agrega `blob:` a `img-src` (las fotos se leen con `<img src="blob:…">` en `reducirImagen`; sin eso las 3 fotos de la prueba salían «No se pudo
+    cargar»). `connect-src` ya tenía el dominio de pqrs (descarga de las fotos). El PDF abierto en la pestaña hereda la CSP (`object-src 'none'`) y aun así Chrome 158 lo muestra
+    (probado con un clic real en Chrome sin interfaz).
+  - Probado: la copia contra la de pqrs con los mismos datos (6 casos: realizada con 3 fotos, radicada OTROS virtual, cerrada con 7 fotos, cancelada con lugar anterior, rechazada
+    TECBIHOL, fotos caídas → PDF idénticos); la página real con la función simulada y la CSP real (botones por estado y origen, detalle, fotos sin URL o 404, error del servidor con
+    la pestaña cerrada y aviso, doble clic, HTML en el nombre); la acción `pdf` del puente en Node con Supabase simulado (24 casos: filtro por solicitud, lista blanca, sin notas,
+    responsables sin lector ni otros módulos, nombre vacío → correo, URL firmadas, fallas de fotos/firma/usuarios); y la consulta de `COLS_PDF` contra la base real de pqrs.
+    **No se probó** con las funciones desplegadas ni con usuarios reales (ni las fotos reales de Storage).
 - **Logística y presencialidad**: las opciones (`registros`, `coordinacion_logistica`, `plataforma_virtual`, `presencia_mercadeo` = «Se solicita presencia de Mercadeo»)
   viven en TRES sitios que hay que mantener iguales: `EV_LOGISTICA` (solicitudes-eventos.js), `LOGISTICA` en la función `solicitud-evento` y, en panel-pqrs,
   `LOGISTICA` de `solicitud-evento-pedidos` + el CHECK `mercadeo_eventos_logistica_check` y el brief (migración 0034) + la lista `CAT.LOGISTICA` de `js/panel/eventos-pdf.js` (única copia en panel-pqrs; la usan Eventos, el PDF y el Tablero).

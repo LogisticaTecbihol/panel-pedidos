@@ -37,6 +37,8 @@
 //   aprobar      -> (aprobadores) aprueba y la manda a Eventos de Mercadeo
 //   rechazar     -> (aprobadores) rechaza con motivo
 //   archivo_url  -> URL temporal para abrir un adjunto (aprobador, solicitante o a_nombre_de)
+//   pdf          -> datos del PDF del evento en Mercadeo (el mismo de panel-pqrs; lo arma js/eventos-pdf.js) para
+//                   el aprobador, el solicitante o a_nombre_de. Solo si la solicitud ya tiene evento allá.
 //
 // Secretos de ESTE proyecto (supabase secrets set ...): PQRS_BRIDGE_SECRET (ya existe; el mismo valor que
 // PEDIDOS_BRIDGE_SECRET en pqrs). Opcional: PQRS_EVENTO_BRIDGE_URL (por defecto, la función de pqrs de producción).
@@ -663,6 +665,8 @@ serve(async (req) => {
         a_nombre_de_id: r.a_nombre_de_id,
         creada_en: r.creado_en,
         archivos: (r.archivos || []).map((a: any) => ({ path: a.path, nombre: a.nombre, tamano: a.tamano, tipo: a.tipo })),
+        // N° del evento en Mercadeo (EV-n) si la solicitud ya llegó allá, en cualquier estado: habilita el PDF del evento.
+        evento_mercadeo: r.pqrs_evento_id ? Number(r.pqrs_evento_id) : null,
         // Datos de Mercadeo (solo si ya fue aprobada y creada allá)
         estado: pq ? pq.estado : null,
         respondida_en: pq ? pq.respondida_en : null,
@@ -1063,6 +1067,38 @@ serve(async (req) => {
         const x = (f.archivos || [])[0]
         if (!x || !x.existe) throw new Rechazo('El archivo ya no está disponible', 404)
         return json(200, { ok: true, url: x.url, nombre: a.nombre })
+      }
+
+      case 'pdf': {
+        // Todo lo que imprime el PDF del evento en Mercadeo (formato MC-ISO-FO01: secciones, estado, checklist sin notas,
+        // adjuntos y fotos con URL firmada de 10 min). Mismo permiso que abrir los adjuntos de la solicitud.
+        const id = uuid(body.id, 'id')
+        const r = await filaPorId(id)
+        if (!r) throw new Rechazo('Solicitud no encontrada', 404)
+        const esParte = r.creado_por === user.id || r.a_nombre_de_id === user.id
+        if (!puedeAprobar && !esParte) throw new Rechazo('No tienes permiso para ver esta solicitud', 403)
+        if (!r.pqrs_evento_id) {
+          throw new Rechazo('Esta solicitud todavía no ha llegado a Mercadeo: el PDF del evento existe cuando Mercadeo la recibe', 409)
+        }
+        let f: any
+        try {
+          f = await puente({ action: 'pdf', request_id: r.id, evento_id: r.pqrs_evento_id })
+        } catch (e) {
+          // La función de pqrs todavía sin la acción `pdf` (desplegada antes que esta).
+          if (e instanceof Rechazo && /action inválida/i.test(e.message)) {
+            throw new Rechazo('Mercadeo todavía no tiene habilitado el PDF del evento', 503)
+          }
+          throw e
+        }
+        return json(200, {
+          ok: true,
+          evento: f.evento,
+          checklist: f.checklist || [],
+          equipo: f.equipo || [],
+          adjuntos: f.adjuntos || [],
+          fotos: f.fotos || [],
+          fotos_error: f.fotos_error || '',
+        })
       }
 
       default:
