@@ -221,6 +221,16 @@ Mismo patrón que «Solicitudes a Mercadeo» (`solicitudes-mercadeo.*`): aprobac
     Word y demás salen como ficha con el tipo. El puente entrega cada adjunto con `tipo_mime` y URL firmada de 10 min; `ver` los descarga con `fetch`. **Los usuarios de Pedidos ven
     ahora la primera página de cada adjunto del evento, también los que subió Mercadeo.** Probado con la CSP real de `solicitudes-eventos.html` (sin violaciones; PDF con fuentes
     estándar, PDF real, PNG, XLSX, sin URL, 404). No probado con la función desplegada.
+- **Archivos del evento en Mercadeo (descarga)** (dic-2026, pedido del usuario; sin migración ni cambios en funciones): en el detalle de una solicitud que ya llegó a Mercadeo
+  (`evento_mercadeo`), debajo de «Archivos enviados», la sección «Archivos del evento en Mercadeo» lista con «⬇ Descargar»: los adjuntos que subió Mercadeo en su panel, la evidencia de
+  cada actividad del checklist (agrupada por actividad) y las fotografías del evento. Los datos salen de la acción `pdf` (mismo permiso que el PDF: solicitante, a nombre de quién o
+  aprobador) y cada archivo trae URL firmada de 10 min; los que envió el solicitante no se repiten (se reconocen por nombre y tamaño contra `s.archivos`). La descarga hace `fetch` de la
+  URL (connect-src ya permite el dominio de pqrs), crea un `blob:` y lo guarda con el nombre original con un `<a download>`: no abre pestañas y los errores salen en un aviso (archivo sin
+  URL, 404). La lista se reutiliza 8 min (`EV_ARCH_VIGENCIA_MS`) al reabrir el detalle; pasado ese tiempo, «Descargar» vuelve a pedirla antes de bajar (busca el mismo archivo por
+  grupo y nombre). Si la acción falla, la sección lo dice con «Reintentar». Código: `evGruposArchivosMercadeo`, `evPintarArchivosMercadeo`, `evCargarArchivosMercadeo`,
+  `evDescargarArchivoMercadeo` (`solicitudes-eventos.js`), atributos `data-ev-arch` / `data-ev-arch-reintentar`. Probado con la página real, la CSP real y una función simulada
+  (agrupación, sin duplicar lo del solicitante, descarga con nombre y tipo, sin URL, 404, URL vencida → recarga, caché al reabrir, falla + Reintentar, clic real sin errores).
+  **No probado con usuarios reales** ni con los archivos reales de Storage.
 - **Logística y presencialidad**: las opciones (`registros`, `coordinacion_logistica`, `plataforma_virtual`, `presencia_mercadeo` = «Se solicita presencia de Mercadeo»)
   viven en TRES sitios que hay que mantener iguales: `EV_LOGISTICA` (solicitudes-eventos.js), `LOGISTICA` en la función `solicitud-evento` y, en panel-pqrs,
   `LOGISTICA` de `solicitud-evento-pedidos` + el CHECK `mercadeo_eventos_logistica_check` y el brief (migración 0034) + la lista `CAT.LOGISTICA` de `js/panel/eventos-pdf.js` (única copia en panel-pqrs; la usan Eventos, el PDF y el Tablero).

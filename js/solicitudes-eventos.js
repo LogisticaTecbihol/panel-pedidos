@@ -81,6 +81,7 @@ var _ev = {
   distSel: null,      // cliente elegido de la lista (para limpiar el NIT si se cambia el nombre)
   productos: null,    // campo «Productos relacionados» (psCrear, productos-solicitud.js)
   pdfEnCurso: false,  // candado: un PDF a la vez (cada uno abre una pestaña)
+  archMerc: null,     // archivos del evento en Mercadeo del detalle abierto: { id, cargando, error, grupos, avisos, cargadoEn }
   pqrs: null
 };
 
@@ -1410,6 +1411,7 @@ function evVerDetalle(origen, i, enfocarObs) {
         '</div>'
       : '') +
     '<h4>Archivos enviados</h4>' + (adjuntos ? '<ul style="margin:0;padding-left:18px">' + adjuntos + '</ul>' : '<div class="sm-hint">Sin archivos.</div>') +
+    (s.evento_mercadeo ? '<h4>Archivos del evento en Mercadeo</h4><div id="sm-arch-merc"></div>' : '') +
     '<h4>Seguimiento</h4>' + (historial ? '<ul class="sm-hist">' + historial + '</ul>' : '<div class="sm-hint">Sin novedades.</div>') +
     (s.puede_observar && origen !== 'pend' ? evObservacionHtml() : '');
 
@@ -1425,6 +1427,7 @@ function evVerDetalle(origen, i, enfocarObs) {
     escHtml(evTituloPdf(s)) + '">📄 Ver PDF</button>' + (acc ? ' ' + acc : '');
   evEl('sm-det-acciones').innerHTML = acc;
   evEl('sm-overlay').classList.add('show');
+  if (s.evento_mercadeo) evCargarArchivosMercadeo(s, false);
   if (enfocarObs && evEl('sm-obs-txt')) {
     var box = evEl('sm-obs-box');
     if (box && box.scrollIntoView) box.scrollIntoView({ block: 'center' });
@@ -1497,6 +1500,105 @@ async function evAbrirAdjunto(origen, i, k) {
 
 function evCerrarDetalle() { evEl('sm-overlay').classList.remove('show'); _ev.detalle = null; }
 
+// ── Archivos del evento en Mercadeo (descarga) ──
+// Lo que Mercadeo agregó al evento: los adjuntos que subió en su panel, la evidencia de cada actividad del checklist y las fotografías del
+// evento. Sale de la misma acción `pdf` que el PDF del evento (mismo permiso: solicitante, a nombre de quién o aprobador; la función vuelve a
+// comprobarlo), que trae cada archivo con una URL firmada de 10 min. Los que envió el solicitante ya están en «Archivos enviados» y no se
+// repiten (se reconocen por nombre y tamaño). La descarga baja el archivo con fetch (connect-src ya permite el dominio de pqrs) y lo guarda con
+// su nombre original: no abre pestañas y, si falla, lo dice aquí mismo.
+var EV_ARCH_VIGENCIA_MS = 8 * 60 * 1000;   // pasado este tiempo las URL (10 min) se vuelven a pedir antes de descargar
+
+function evGruposArchivosMercadeo(r, s) {
+  var propios = {};
+  (s.archivos || []).forEach(function (a) { propios[a.nombre + '|' + a.tamano] = true; });
+  var grupos = [], avisos = [];
+  var adj = (r.adjuntos || []).filter(function (a) { return !propios[a.nombre_original + '|' + a.tamano_bytes]; });
+  if (adj.length) grupos.push({ titulo: 'Adjuntos de Mercadeo', archivos: adj });
+  (r.checklist || []).forEach(function (a) {
+    if (a.archivos && a.archivos.length) grupos.push({ titulo: 'Actividad: ' + (a.descripcion || '—'), archivos: a.archivos });
+  });
+  var errAct = (r.checklist || []).filter(function (a) { return a.archivos_error; })[0];
+  if (errAct) avisos.push('No se pudieron traer los archivos de las actividades (' + errAct.archivos_error + ').');
+  if (r.fotos && r.fotos.length) {
+    grupos.push({ titulo: 'Fotografías del evento', archivos: r.fotos.map(function (f) { return { nombre_original: f.nombre_original, tamano_bytes: null, url: f.url }; }) });
+  }
+  if (r.fotos_error) avisos.push('No se pudieron traer las fotografías (' + r.fotos_error + ').');
+  return { grupos: grupos, avisos: avisos };
+}
+
+function evPintarArchivosMercadeo() {
+  var box = evEl('sm-arch-merc'), st = _ev.archMerc;
+  if (!box || !st) return;
+  if (st.cargando && !st.grupos) { box.innerHTML = '<div class="sm-hint">Cargando…</div>'; return; }
+  if (st.error) {
+    box.innerHTML = '<div class="sm-hint" style="color:#c0392b">No se pudieron cargar: ' + escHtml(st.error) + '</div>' +
+      '<button type="button" class="btn-ver" data-ev-arch-reintentar="1" style="padding:2px 10px;margin-top:4px">Reintentar</button>';
+    return;
+  }
+  var html = st.grupos.map(function (g, gi) {
+    return '<div class="sm-hint" style="margin:8px 0 2px;font-weight:600">' + escHtml(g.titulo) + '</div><ul style="margin:0;padding-left:18px">' +
+      g.archivos.map(function (a, ai) {
+        return '<li style="font-size:0.84rem">📎 ' + escHtml(a.nombre_original || 'archivo') +
+          (a.tamano_bytes ? ' <span style="color:#718096">(' + escHtml(evFmtTam(a.tamano_bytes)) + ')</span>' : '') + ' ' +
+          '<button type="button" class="btn-ver" data-ev-arch="' + gi + ':' + ai + '" style="padding:2px 10px">⬇ Descargar</button></li>';
+      }).join('') + '</ul>';
+  }).join('');
+  if (!st.grupos.length) html = '<div class="sm-hint">Mercadeo todavía no ha agregado archivos a este evento.</div>';
+  box.innerHTML = html + st.avisos.map(function (t) { return '<div class="sm-hint" style="color:#c0392b;margin-top:6px">' + escHtml(t) + '</div>'; }).join('');
+}
+
+// Trae (o reutiliza, si son recientes) los archivos del evento de la solicitud `s`. forzar = volver a pedirlos aunque estén frescos.
+async function evCargarArchivosMercadeo(s, forzar) {
+  var st = _ev.archMerc;
+  if (!forzar && st && st.id === s.id && !st.error && st.grupos && Date.now() - st.cargadoEn < EV_ARCH_VIGENCIA_MS) { evPintarArchivosMercadeo(); return st; }
+  st = _ev.archMerc = { id: s.id, cargando: true, error: '', grupos: null, avisos: [], cargadoEn: 0 };
+  evPintarArchivosMercadeo();
+  try {
+    var r = await evInvocar({ action: 'pdf', id: s.id });
+    if (_ev.archMerc !== st) return st;   // se abrió otra solicitud mientras cargaba
+    var g = evGruposArchivosMercadeo(r, s);
+    st.grupos = g.grupos; st.avisos = g.avisos; st.cargadoEn = Date.now();
+  } catch (e) {
+    if (_ev.archMerc !== st) return st;
+    st.error = (e && e.message) || 'error desconocido';
+  }
+  st.cargando = false;
+  evPintarArchivosMercadeo();
+  return st;
+}
+
+async function evDescargarArchivoMercadeo(gi, ai, btn) {
+  var st = _ev.archMerc, det = _ev.detalle;
+  var s = det ? evListaDe(det.origen)[det.idx] : null;
+  if (!st || !s || st.id !== s.id || !st.grupos || !st.grupos[gi]) return;
+  var g = st.grupos[gi], a = g.archivos[ai];
+  if (!a || btn.disabled) return;
+  var nombre = a.nombre_original || 'archivo';
+  btn.disabled = true; btn.textContent = 'Descargando…';
+  try {
+    // URL a punto de vencer: se vuelven a pedir y se busca el mismo archivo (mismo grupo y nombre).
+    if (Date.now() - st.cargadoEn > EV_ARCH_VIGENCIA_MS) {
+      st = await evCargarArchivosMercadeo(s, true);
+      if (st.error) throw new Error(st.error);
+      var g2 = (st.grupos || []).filter(function (x) { return x.titulo === g.titulo; })[0];
+      a = g2 ? g2.archivos.filter(function (x) { return x.nombre_original === a.nombre_original; })[0] : null;
+      if (!a) throw new Error('el archivo ya no está en Mercadeo');
+    }
+    if (!a.url) throw new Error('el archivo no está disponible');
+    var resp = await fetch(a.url);
+    if (!resp.ok) throw new Error('el archivo no llegó (' + resp.status + ')');
+    var u = URL.createObjectURL(await resp.blob());
+    var link = document.createElement('a');
+    link.href = u; link.download = nombre; link.style.display = 'none';
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+  } catch (e) {
+    showToast('No se pudo descargar «' + nombre + '»: ' + ((e && e.message) || 'error desconocido'), '#e74c3c');
+  } finally {
+    btn.disabled = false; btn.textContent = '⬇ Descargar';
+  }
+}
+
 // ── PDF del evento (el mismo de Eventos de Mercadeo en panel-pqrs) ──
 // Solo si la solicitud ya llegó a Mercadeo (evento_mercadeo = N° EV), en cualquier estado. La función vuelve a
 // comprobar el permiso (solicitante, a nombre de quién o aprobador) y lo trae todo del puente de pqrs.
@@ -1568,6 +1670,17 @@ document.addEventListener('click', function (e) {
   if (pdf) {
     var q = pdf.getAttribute('data-ev-pdf').split(':');
     evVerPdf(q[0], Number(q[1]));
+    return;
+  }
+  var arch = t.closest('[data-ev-arch]');
+  if (arch) {
+    var ga = arch.getAttribute('data-ev-arch').split(':');
+    evDescargarArchivoMercadeo(Number(ga[0]), Number(ga[1]), arch);
+    return;
+  }
+  if (t.closest('[data-ev-arch-reintentar]')) {
+    var dr = _ev.detalle, sr = dr ? evListaDe(dr.origen)[dr.idx] : null;
+    if (sr) evCargarArchivosMercadeo(sr, true);
     return;
   }
   var adj = t.closest('[data-ev-adj]');
