@@ -184,6 +184,8 @@ var EVENTO_PDF = (function () {
   // ctx = { e (fila de mercadeo_eventos), cat: { OBJETIVOS, CANALES, MATERIALES, LOGISTICA }, estado (texto), empresa (texto),
   //         checklist: [fila de mercadeo_evento_checklist], equipo: [{id,nombre}], adjuntos: [{nombre_original, tamano_bytes}],
   //         vistasAdjuntos: [resultado de prepararAdjuntos] (facsímiles; vacío si no hay adjuntos),
+  //         vistasActividades: [{ actividad (texto), vistas: [resultado de prepararAdjuntos] }] (evidencia del checklist; opcional,
+  //         vistasActividadesError: texto si no se pudo consultar),
   //         fotos: [{ data (dataURL JPEG) | error (texto), w, h, nombre_original, subido_por_nombre, creado_en }] o null si no se
   //         pudieron consultar (fotosError: texto), generadoPor (texto), ahora (Date) }
   function solicitud(ctx) {
@@ -207,6 +209,42 @@ var EVENTO_PDF = (function () {
       y = doc.lastAutoTable.finalY + 6;
     }
     function seccion(txt, filas) { titulo(txt); tabla(filas.map(function (f) { return [f[0], vacio(f[1])]; })); }
+    // Facsímiles de archivos (resultado de prepararAdjuntos), tres por fila: la imagen o la primera página del PDF ajustada a su recuadro;
+    // si no hay vista previa, una ficha con el tipo de archivo y el motivo. Debajo, el nombre y «tipo - páginas - tamaño». `nota` (opcional)
+    // va en una línea antes; `alias` distingue las imágenes de cada cuadrícula dentro del PDF.
+    function cuadricula(lista, nota, alias) {
+      var G3 = 5, CW3 = (W - 2 * M - 2 * G3) / 3, BH3 = 70, FILA3 = BH3 + 11;
+      if (y + (nota ? 5 : 0) + FILA3 > H - 16) { doc.addPage(); y = 16; }
+      if (nota) {
+        doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.setTextColor(110);
+        doc.text(L(nota), M, y + 2);
+        y += 5;
+      }
+      for (var q = 0; q < lista.length; q++) {
+        var cq = q % 3, va = lista[q];
+        if (cq === 0 && q > 0) y += FILA3;
+        if (cq === 0 && y + FILA3 > H - 16) { doc.addPage(); y = 16; }
+        var xq = M + cq * (CW3 + G3);
+        if (va.data && va.w && va.h) {
+          var sq = Math.min(CW3 / va.w, BH3 / va.h), iwq = va.w * sq, ihq = va.h * sq, ixq = xq + (CW3 - iwq) / 2, iyq = y + (BH3 - ihq) / 2;
+          doc.addImage(va.data, 'JPEG', ixq, iyq, iwq, ihq, alias + q);
+          doc.setDrawColor(190); doc.setLineWidth(0.2); doc.rect(ixq, iyq, iwq, ihq);
+        } else {
+          doc.setFillColor(245, 247, 250); doc.setDrawColor(210); doc.setLineWidth(0.2); doc.rect(xq, y, CW3, BH3, 'FD');
+          doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(AZUL[0], AZUL[1], AZUL[2]);
+          doc.text(va.ext || 'ARCHIVO', xq + CW3 / 2, y + BH3 / 2 - 2, { align: 'center' });
+          doc.setFont('helvetica', 'italic'); doc.setFontSize(7.5); doc.setTextColor(120);
+          doc.text(doc.splitTextToSize(L(va.aviso || 'Sin vista previa'), CW3 - 8), xq + CW3 / 2, y + BH3 / 2 + 6, { align: 'center' });
+        }
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(50);
+        var nomq = doc.splitTextToSize(L(va.nombre_original || 'archivo'), CW3 - 4);
+        doc.text(nomq[0] + (nomq.length > 1 ? '...' : ''), xq, y + BH3 + 4);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(110);
+        doc.text([va.ext, va.paginas ? va.paginas + (va.paginas === 1 ? ' página' : ' páginas') : '', tam(va.tamano_bytes)].filter(Boolean).join(' - '), xq, y + BH3 + 7.5);
+      }
+      doc.setTextColor(30);
+      y += FILA3 + 4;
+    }
 
     // ── Encabezado ──
     doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.setTextColor(AZUL[0], AZUL[1], AZUL[2]);
@@ -324,41 +362,8 @@ var EVENTO_PDF = (function () {
     // ── Archivos adjuntos ──
     var ad = ctx.adjuntos || [];
     seccion('Archivos adjuntos', [['Archivos', ad.length ? ad.map(function (a) { return '- ' + L(a.nombre_original || 'archivo') + ' (' + tam(a.tamano_bytes) + ')'; }).join('\n') : 'Sin archivos']]);
-    // Facsímil de cada adjunto, tres por fila: la imagen o la primera página del PDF ajustada a su recuadro; si no hay vista previa, una
-    // ficha con el tipo de archivo y el motivo. Debajo, el nombre y «tipo · páginas · tamaño».
     var vistas = ctx.vistasAdjuntos || [];
-    if (vistas.length) {
-      var G3 = 5, CW3 = (W - 2 * M - 2 * G3) / 3, BH3 = 70, FILA3 = BH3 + 11;
-      y -= 2;
-      doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.setTextColor(110);
-      if (y + 5 + FILA3 > H - 16) { doc.addPage(); y = 16; }
-      doc.text('Vista previa de los archivos (de los PDF, la primera página):', M, y + 2);
-      y += 5;
-      for (var q = 0; q < vistas.length; q++) {
-        var cq = q % 3, va = vistas[q];
-        if (cq === 0 && q > 0) y += FILA3;
-        if (cq === 0 && y + FILA3 > H - 16) { doc.addPage(); y = 16; }
-        var xq = M + cq * (CW3 + G3);
-        if (va.data && va.w && va.h) {
-          var sq = Math.min(CW3 / va.w, BH3 / va.h), iwq = va.w * sq, ihq = va.h * sq, ixq = xq + (CW3 - iwq) / 2, iyq = y + (BH3 - ihq) / 2;
-          doc.addImage(va.data, 'JPEG', ixq, iyq, iwq, ihq, 'adjunto' + q);
-          doc.setDrawColor(190); doc.setLineWidth(0.2); doc.rect(ixq, iyq, iwq, ihq);
-        } else {
-          doc.setFillColor(245, 247, 250); doc.setDrawColor(210); doc.setLineWidth(0.2); doc.rect(xq, y, CW3, BH3, 'FD');
-          doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(AZUL[0], AZUL[1], AZUL[2]);
-          doc.text(va.ext || 'ARCHIVO', xq + CW3 / 2, y + BH3 / 2 - 2, { align: 'center' });
-          doc.setFont('helvetica', 'italic'); doc.setFontSize(7.5); doc.setTextColor(120);
-          doc.text(doc.splitTextToSize(L(va.aviso || 'Sin vista previa'), CW3 - 8), xq + CW3 / 2, y + BH3 / 2 + 6, { align: 'center' });
-        }
-        doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(50);
-        var nomq = doc.splitTextToSize(L(va.nombre_original || 'archivo'), CW3 - 4);
-        doc.text(nomq[0] + (nomq.length > 1 ? '...' : ''), xq, y + BH3 + 4);
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(110);
-        doc.text([va.ext, va.paginas ? va.paginas + (va.paginas === 1 ? ' página' : ' páginas') : '', tam(va.tamano_bytes)].filter(Boolean).join(' - '), xq, y + BH3 + 7.5);
-      }
-      doc.setTextColor(30);
-      y += FILA3 + 4;
-    }
+    if (vistas.length) { y -= 2; cuadricula(vistas, 'Vista previa de los archivos (de los PDF, la primera página):', 'adjunto'); }
 
     // ── Checklist de actividades ──
     var chk = ctx.checklist || [], hechas = chk.filter(function (a) { return a.hecha; }).length;
@@ -379,6 +384,21 @@ var EVENTO_PDF = (function () {
         }),
       });
       y = doc.lastAutoTable.finalY + 6;
+    }
+    // Evidencia de cada actividad (archivos adjuntos a la actividad, migración 0041): la vista previa, agrupada por actividad en el orden del
+    // checklist. Solo sale si quien arma el PDF la entrega (ctx.vistasActividades: [{ actividad (texto), vistas: [...] }]).
+    var evid = (ctx.vistasActividades || []).filter(function (g) { return g.vistas && g.vistas.length; });
+    if (evid.length || ctx.vistasActividadesError) {
+      titulo('Evidencia de las actividades');
+      y += 1.5;
+      if (ctx.vistasActividadesError) {
+        doc.setFont('helvetica', 'italic'); doc.setFontSize(8.5); doc.setTextColor(120);
+        doc.text('No se pudieron consultar los archivos de las actividades: ' + L(ctx.vistasActividadesError), M, y + 2);
+        y += 8; doc.setTextColor(30);
+      }
+      evid.forEach(function (g, gi) {
+        cuadricula(g.vistas, 'Actividad: ' + L(g.actividad) + '  (' + g.vistas.length + (g.vistas.length === 1 ? ' archivo' : ' archivos') + ')', 'actividad' + gi + '_');
+      });
     }
 
     // ── Registro fotográfico (fotos de soporte del evento realizado, migración 0047) ──
