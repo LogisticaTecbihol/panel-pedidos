@@ -181,7 +181,8 @@ var EVENTO_PDF = (function () {
     return out;
   }
 
-  // ctx = { e (fila de mercadeo_eventos), cat: { OBJETIVOS, CANALES, MATERIALES, LOGISTICA }, estado (texto), empresa (texto),
+  // ctx = { e (fila de mercadeo_eventos, más `asistentes_registrados`: número de personas del Registro de asistentes, null si no se
+  //         pudo consultar), cat: { OBJETIVOS, CANALES, MATERIALES, LOGISTICA }, estado (texto), empresa (texto),
   //         checklist: [fila de mercadeo_evento_checklist], equipo: [{id,nombre}], adjuntos: [{nombre_original, tamano_bytes}],
   //         vistasAdjuntos: [resultado de prepararAdjuntos] (facsímiles; vacío si no hay adjuntos),
   //         vistasActividades: [{ actividad (texto), vistas: [resultado de prepararAdjuntos] }] (evidencia del checklist; opcional,
@@ -280,6 +281,11 @@ var EVENTO_PDF = (function () {
     if (e.estado === 'realizada' || e.estado === 'cerrada') {
       filasEstado.push(['Base de datos de asistentes', e.bd_no_aplica ? 'No aplica' : (e.bd_asistentes_fecha ? 'Recibida el ' + fecha(e.bd_asistentes_fecha) : 'Pendiente')]);
     }
+    // Personas digitadas en el Registro de asistentes (migración 0042). Solo el número: los datos personales no salen en el PDF.
+    // No es una columna: la agrega quien arma el PDF (`ver`, o el puente para Pedidos). null = no se pudo consultar; 0 o sin dato = no sale.
+    var nAsis = e.asistentes_registrados;
+    if (nAsis === null) filasEstado.push(['Asistentes registrados', 'No se pudo consultar']);
+    else if (nAsis > 0) filasEstado.push(['Asistentes registrados', Number(nAsis).toLocaleString('es-CO') + (nAsis === 1 ? ' persona registrada' : ' personas registradas') + ' en la planilla de asistencia']);
     if (e.cerrado_en) filasEstado.push(['Cerrada', fechaHora(e.cerrado_en)]);
     seccion('Estado y aprobaciones', filasEstado);
 

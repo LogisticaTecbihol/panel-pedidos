@@ -200,7 +200,9 @@ Mismo patrón que «Solicitudes a Mercadeo» (`solicitudes-mercadeo.*`): aprobac
   - **Cadena**: navegador → acción `pdf` de `solicitud-evento` (vuelve a comprobar el permiso y que haya evento; si pqrs aún no tiene la acción responde «Mercadeo todavía no tiene
     habilitado el PDF del evento») → acción `pdf` del puente `solicitud-evento-pedidos` de pqrs, que filtra por `id` **y** `origen_ref` = la solicitud y devuelve la fila del evento con una
     lista blanca (`COLS_PDF`), el checklist sin `notas`, solo `{id, nombre}` de los responsables (mismo criterio que `list_equipo_mercadeo()`), los adjuntos y las fotos con URL firmada de
-    lectura de 10 min. Si fallan las fotos, el PDF sale igual y lo dice. No salen los asistentes (0042). **La evidencia de cada actividad (0041) SÍ sale** (decisión del usuario,
+    lectura de 10 min. Si fallan las fotos, el PDF sale igual y lo dice. De los asistentes (0042) solo sale el NÚMERO de registrados (fila «Asistentes registrados» de «Estado y
+    aprobaciones», si hay al menos uno): el puente (v10) lo pone dentro de `evento` como `asistentes_registrados` y `solicitud-evento` lo reenvía sin cambios; nombres, cédulas,
+    teléfonos y correos no salen de pqrs. **La evidencia de cada actividad (0041) SÍ sale** (decisión del usuario,
     2026-12-01): el puente la pone dentro de cada fila del checklist (`archivos` con URL firmada de 10 min, o `archivos_error`), `solicitud-evento` la reenvía sin cambios (pasa
     `checklist` tal cual) y `ver` arma `vistasActividades` para la sección «Evidencia de las actividades», igual que en pqrs.
   - **`js/eventos-pdf.js` es COPIA de `js/panel/eventos-pdf.js` de panel-pqrs**: los ayudantes de texto, `reducirImagen`, el bloque de vista previa de adjuntos (`PDFJS` … `prepararAdjuntos`), `solicitud`, `avisoPestana` y `nombreArchivo` son copia exacta
