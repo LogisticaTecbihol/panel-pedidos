@@ -192,6 +192,34 @@ var NOTIF = (function() {
       '.notif-contab-fijo { background: #f4ecf7; border: 1px solid #d7bde2; border-radius: 8px; padding: 9px 12px; margin-bottom: 14px; font-size: 0.82rem; color: #4a235a; line-height: 1.5; }' +
       '.notif-contab-fijo .sg { display: inline-block; background: #7d3c98; color: white; border-radius: 9px; padding: 0 7px; font-size: 0.7rem; font-weight: 700; margin-left: 2px; }' +
       '.notif-contab-fijo.warn { background: #fdf2e9; border-color: #f0b27a; color: #784212; }' +
+
+      // Aviso a pantalla completa (AVISO_PANTALLA)
+      '.notif-pantalla { position: fixed; inset: 0; z-index: 5000; background: rgba(17,24,39,0.84); display: flex; align-items: center; justify-content: center; padding: 16px; overflow-y: auto; animation: notifPantIn .2s ease-out; }' +
+      '.notif-pantalla-card { background: white; color: #2d3748; border-radius: 16px; border-top: 8px solid #c0392b; width: min(680px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.45); padding: 28px 28px 20px; text-align: center; }' +
+      '.notif-pantalla-ico { font-size: 3.8rem; line-height: 1; display: inline-block; animation: notifPantPulso 1.4s ease-in-out infinite; }' +
+      '.notif-pantalla-kicker { margin-top: 12px; font-size: 0.78rem; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; color: #c0392b; }' +
+      '.notif-pantalla h2 { margin: 6px 0 18px; font-size: 1.7rem; line-height: 1.2; color: #1a5276; }' +
+      '.notif-pantalla-lista { text-align: left; display: flex; flex-direction: column; gap: 10px; }' +
+      '.notif-pantalla-lista .it { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; background: #f8fafc; }' +
+      '.notif-pantalla-lista .tt { font-weight: 700; font-size: 1.08rem; color: #2d3748; overflow-wrap: anywhere; }' +
+      '.notif-pantalla-lista .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }' +
+      '.notif-pantalla-lista .chip { padding: 4px 11px; border-radius: 999px; font-size: 0.88rem; font-weight: 700; background: #fef3c7; color: #8a4b08; }' +
+      '.notif-pantalla-lista .chip.rojo { background: #fde2e1; color: #9b1c1c; }' +
+      '.notif-pantalla-lista .chip.naranja { background: #feebc8; color: #9c4221; }' +
+      '.notif-pantalla-lista .fecha { margin-top: 7px; font-size: 0.78rem; color: #718096; }' +
+      '.notif-pantalla-acc { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 22px; }' +
+      '.notif-pantalla-acc button { font: inherit; font-weight: 700; font-size: 1rem; border: none; border-radius: 10px; padding: 12px 24px; cursor: pointer; }' +
+      '.notif-pantalla-acc .prim { background: #c0392b; color: white; }' +
+      '.notif-pantalla-acc .prim:hover { background: #a93226; }' +
+      '.notif-pantalla-acc .sec { background: #edf2f7; color: #2d3748; }' +
+      '.notif-pantalla-acc .sec:hover { background: #e2e8f0; }' +
+      '.notif-pantalla-acc button:focus-visible { outline: 3px solid #1a5276; outline-offset: 2px; }' +
+      '.notif-pantalla-acc button[disabled] { opacity: 0.7; cursor: default; }' +
+      '.notif-pantalla-pie { margin-top: 14px; font-size: 0.76rem; color: #718096; }' +
+      '@keyframes notifPantIn { from { opacity: 0; } to { opacity: 1; } }' +
+      '@keyframes notifPantPulso { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }' +
+      '@media (prefers-reduced-motion: reduce) { .notif-pantalla, .notif-pantalla-ico { animation: none; } }' +
+      '@media (max-width: 480px) { .notif-pantalla-card { padding: 22px 16px 16px; } .notif-pantalla h2 { font-size: 1.35rem; } .notif-pantalla-acc button { flex: 1 1 100%; } }' +
       '';
     var s = document.createElement('style');
     s.textContent = css;
@@ -418,6 +446,7 @@ var NOTIF = (function() {
     }
     _updateBadge();
     if (_dropOpen) _renderDrop();
+    _revisarAvisoPantalla();
   }
 
   function _updateBadge() {
@@ -659,6 +688,187 @@ var NOTIF = (function() {
       }
     }
     if (dest) window.location.href = dest;
+  }
+
+  // ────────────────────────────────────────────────────────────
+  // Aviso a pantalla completa (2026-12-02)
+  // Los avisos SIN LEER de estos módulos no se quedan solo en el contador de la campanita: además
+  // se muestran en una ventana que cubre toda la pantalla, al llegar (Realtime) o al abrir cualquier
+  // página del panel si llegaron con el panel cerrado (el cron de vehículos corre a las 8:00 a. m.).
+  // «Ver …» abre el módulo y «Entendido» (o Escape) cierra; los dos marcan esos avisos como leídos.
+  // Lo que se cierra no vuelve a salir en esta pestaña aunque marcar como leído falle (memoria +
+  // sessionStorage), para no quedar en un bucle. Para sumar otro módulo basta agregarlo aquí.
+  // ────────────────────────────────────────────────────────────
+  var AVISO_PANTALLA = {
+    vehiculos: { icono: '🚗', titulo: 'Vencimientos de vehículos', boton: 'Ver vencimientos' }
+  };
+  var _CERRADOS_KEY = 'notif_pantalla_cerrados';
+  var _cerradosMem = {};
+  var _pantalla = null;   // { el, mod, filas, previo, overflow, busy }
+
+  function _esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function _yaCerrado(id) {
+    if (_cerradosMem[id]) return true;
+    try { return (JSON.parse(sessionStorage.getItem(_CERRADOS_KEY) || '[]') || []).indexOf(id) >= 0; }
+    catch (e) { return false; }
+  }
+
+  function _recordarCerrados(ids) {
+    ids.forEach(function(id) { _cerradosMem[id] = true; });
+    try {
+      var l = JSON.parse(sessionStorage.getItem(_CERRADOS_KEY) || '[]') || [];
+      ids.forEach(function(id) { if (l.indexOf(id) < 0) l.push(id); });
+      sessionStorage.setItem(_CERRADOS_KEY, JSON.stringify(l.slice(-200)));
+    } catch (e) {}
+  }
+
+  // Se llama tras cada carga de la campanita (al abrir la página y con cada evento Realtime).
+  function _revisarAvisoPantalla() {
+    if (typeof document === 'undefined' || !document.body) return;
+    if (_pantalla && _pantalla.busy) return;
+    var pend = _cache.filter(function(r) { return !r.leida && AVISO_PANTALLA[r.modulo] && !_yaCerrado(r.id); });
+    // Leídos en otra pestaña o en la bandeja: la ventana sobra.
+    if (!pend.length) { _quitarPantalla(true); return; }
+    // Un módulo a la vez: el del aviso más reciente (_cache va del más nuevo al más viejo).
+    var mod = pend[0].modulo;
+    _mostrarPantalla(mod, pend.filter(function(r) { return r.modulo === mod; }));
+  }
+
+  function _chipsMensaje(msg) {
+    return String(msg || '').split(/\s*·\s*/).filter(function(p) { return p; }).map(function(p) {
+      var cls = /vencid/i.test(p) ? ' rojo' : (/7 días|hoy/i.test(p) ? ' naranja' : '');
+      return '<span class="chip' + cls + '">' + _esc(p) + '</span>';
+    }).join('');
+  }
+
+  function _fechaLarga(iso) {
+    var d = new Date(iso);
+    if (isNaN(d)) return '';
+    try {
+      return d.toLocaleString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
+    } catch (e) { return d.toLocaleString(); }
+  }
+
+  function _mostrarPantalla(mod, filas) {
+    var cfg = AVISO_PANTALLA[mod];
+    var nueva = !_pantalla;
+    if (nueva) {
+      var el = document.createElement('div');
+      el.className = 'notif-pantalla';
+      el.setAttribute('role', 'alertdialog');
+      el.setAttribute('aria-modal', 'true');
+      el.setAttribute('aria-labelledby', 'notif-pantalla-t');
+      el.setAttribute('aria-describedby', 'notif-pantalla-d');
+      el.addEventListener('click', function(e) {
+        var b = e.target.closest && e.target.closest('[data-np]');
+        if (b) _accionPantalla(b.getAttribute('data-np') === 'ver');
+      });
+      el.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); _accionPantalla(false); return; }
+        if (e.key !== 'Tab') return;
+        // El foco no sale de la ventana: solo hay dos botones.
+        var bs = el.querySelectorAll('button:not([disabled])');
+        if (!bs.length) { e.preventDefault(); return; }
+        var primero = bs[0], ultimo = bs[bs.length - 1];
+        if (e.shiftKey && document.activeElement === primero) { e.preventDefault(); ultimo.focus(); }
+        else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primero.focus(); }
+      });
+      _pantalla = { el: el, previo: document.activeElement, overflow: document.documentElement.style.overflow };
+      if (_dropOpen) _closeDrop();
+      document.documentElement.style.overflow = 'hidden';
+      document.body.appendChild(el);
+    }
+    _pantalla.mod = mod;
+    _pantalla.filas = filas;
+
+    var n = filas.length;
+    _pantalla.el.innerHTML =
+      '<div class="notif-pantalla-card">' +
+        '<div class="notif-pantalla-ico" aria-hidden="true">' + _esc(cfg.icono) + '</div>' +
+        '<div class="notif-pantalla-kicker">🔔 Aviso automático' + (n > 1 ? ' · ' + n + ' sin revisar' : '') + '</div>' +
+        '<h2 id="notif-pantalla-t">' + _esc(cfg.titulo) + '</h2>' +
+        '<div class="notif-pantalla-lista" id="notif-pantalla-d">' +
+          filas.map(function(r) {
+            return '<div class="it">' +
+              '<div class="tt">' + _esc(r.titulo || cfg.titulo) + '</div>' +
+              (r.mensaje ? '<div class="chips">' + _chipsMensaje(r.mensaje) + '</div>' : '') +
+              '<div class="fecha">' + _esc(_fechaLarga(r.created_at)) + '</div>' +
+            '</div>';
+          }).join('') +
+        '</div>' +
+        '<div class="notif-pantalla-acc">' +
+          '<button type="button" class="prim" data-np="ver">' + _esc(cfg.icono + ' ' + cfg.boton) + '</button>' +
+          '<button type="button" class="sec" data-np="ok">Entendido</button>' +
+        '</div>' +
+        '<div class="notif-pantalla-pie">Cualquiera de los dos botones marca ' + (n > 1 ? 'estos avisos' : 'el aviso') +
+          ' como leído' + (n > 1 ? 's' : '') + '. Siguen en la campanita 🔔.</div>' +
+      '</div>';
+    if (nueva) {
+      var prim = _pantalla.el.querySelector('.prim');
+      if (prim) try { prim.focus(); } catch (e) {}
+    }
+  }
+
+  function _quitarPantalla(restaurarFoco) {
+    if (!_pantalla) return;
+    var p = _pantalla;
+    _pantalla = null;
+    if (p.el.parentElement) p.el.parentElement.removeChild(p.el);
+    document.documentElement.style.overflow = p.overflow || '';
+    if (restaurarFoco && p.previo && p.previo.focus && document.contains(p.previo)) {
+      try { p.previo.focus(); } catch (e) {}
+    }
+  }
+
+  async function _accionPantalla(ir) {
+    if (!_pantalla || _pantalla.busy) return;
+    var filas = (_pantalla.filas || []).slice();
+    var ids = filas.map(function(r) { return r.id; });
+    var dest = ir && filas.length ? destino(filas[0]) : null;
+    // Ya en esa página: no hace falta recargarla.
+    if (dest && window.location.pathname.split('/').pop() === dest.split('?')[0]) dest = null;
+    _recordarCerrados(ids);
+
+    if (dest) {
+      // Se espera a marcarlos antes de salir: navegar cancelaría la petición.
+      _pantalla.busy = true;
+      var bs = _pantalla.el.querySelectorAll('button');
+      Array.prototype.forEach.call(bs, function(b) { b.disabled = true; });
+      var prim = _pantalla.el.querySelector('.prim');
+      if (prim) prim.textContent = 'Abriendo…';
+    } else {
+      _quitarPantalla(true);
+    }
+
+    var res = null;
+    try {
+      res = await _sb.from('notificaciones')
+        .update({ leida: true, leida_at: new Date().toISOString() })
+        .in('id', ids);
+    } catch (e) { res = { error: e }; }
+
+    if (res && res.error) {
+      console.error('NOTIF aviso a pantalla completa', res.error);
+      if (!dest && typeof showToast === 'function') {
+        showToast('No se pudo marcar el aviso como leído: ' + (res.error.message || res.error), '#e74c3c');
+      }
+    } else {
+      var marcadas = 0;
+      _cache.forEach(function(r) {
+        if (ids.indexOf(r.id) >= 0 && !r.leida) { r.leida = true; marcadas++; }
+      });
+      if (typeof _unreadTotal === 'number') _unreadTotal = Math.max(0, _unreadTotal - marcadas);
+      _updateBadge();
+      if (_dropOpen) _renderDrop();
+    }
+
+    if (dest) { window.location.href = dest; return; }
+    // Si hay avisos de otro módulo con ventana propia, salen ahora.
+    _revisarAvisoPantalla();
   }
 
   // ────────────────────────────────────────────────────────────
