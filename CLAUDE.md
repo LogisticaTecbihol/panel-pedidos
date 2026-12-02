@@ -493,6 +493,39 @@ históricos (1415, 1417, 189, 0090, 152, 1047; el último uso fue el 2026-09-03)
 - La 2.ª migración se probó en una transacción revertida contra producción (20 casos de la clave, los 10 anteriores y 10 de variantes: sin ceros, con espacios, guiones bajos o sin separadores, ceros de más, suelto contra estándar,
   RS contra RE, «90» contra el «0090» histórico, variante en la misma orden) y `pedidos.js` con un arnés de navegador (paridad SQL↔JS en 46 entradas y 24 casos de comportamiento). Con un usuario real no se probó.
 
+## Pedidos: un valor unitario con decimales no se guarda
+
+Caso 2026-12-02: orden **RESO #135** (GRANENLACE SAS, GREEN 50 DBF X LITRO, 300 ud). Se escribió «102.905» con punto de miles, como se escribe en Colombia. El campo numérico tomó el punto
+como decimal: quedó en 102,905 pesos y el total salió en $30.871,5, cuando debía ser $30.871.500. Ninguna lista de precios trae decimales (1.098 precios, ninguno menor a $1.000).
+En `Pedidos` solo había 3 líneas con decimales, las tres por este mismo error:
+- RESO #135 (abierta).
+- GREEN #5, Bodega ANTIOQUIA, PEGASSO TOP X LITRO a 18,6 (cerrada; el precio Dealer es $18.600).
+- IAS #74, CHI ABAGO, ACTIV FUNG-BAC X LITRO a 35,002 (cerrada).
+
+**Decisión del usuario: avisar y no dejar guardar.** Sin migración: el control es solo de pantalla (`js/pedidos.js`, bloque «Valor unitario con decimales» junto a `updateDetailLine`).
+
+- **Dónde**:
+  - El detalle de la orden (`.md-vuni`): «Guardar cambios y enviar». La validación va al inicio de `_guardarYEnviarCore`, ANTES de preguntar por el envío a contabilidad, y se repite en `guardarTodo`.
+  - «Agregar línea de producto» (`#nl-vunitario`, `agregarNuevaLinea`).
+  - «Editar» (`.ed-vuni`, `saveEdit`, antes de releer la base).
+  - Nuevo Pedido / Nuevo Traslado / Nueva Cotización (`.nv-vuni`, al inicio de `guardarNuevoPedido`, antes de delegar en `guardarCotizacion`).
+- **Cómo se ve**: el campo se pone en rojo (`input.ef.vuni-error`) y debajo sale el aviso (`.vuni-aviso`, estilos en el `<style>` de `pedidos.html`). Ejemplo: «Tiene decimales. ¿Quisiste decir $102.905? Escríbelo sin punto: 102905.».
+  Sale al escribir (un listener `input` del documento) y también **al abrir** una orden que ya tiene un valor así, como la RESO #135.
+  Al guardar, `_vuniValidarAntesDeGuardar(selector)` marca todos, muestra un toast con la línea y el producto (y cuántos hay), deja el foco en el primero y no guarda nada.
+- **Sugerencia** (`_vuniSugerido`; solo se muestra, **nunca se aplica sola**):
+  - Con 3 o más cifras después del punto, se quita el punto: «102.905» → 102905. Chrome deja «1.234.567» como 1.234567, que da 1234567.
+  - Con menos de 3, se completa con ceros: «18.6» → 18600.
+  - Un texto que el campo no entiende (`validity.badInput`) pide escribirlo sin puntos ni comas.
+- **Un campo deshabilitado no se marca ni frena**: es una línea entregada y quien edita no es admin, así que no la puede corregir. Las órdenes cerradas GREEN #5 e IAS #74 solo las puede corregir un administrador.
+  Al admin le salen en rojo y no le deja guardar esa orden hasta corregirlas. **Los datos existentes no se corrigieron**: la RESO #135 la corrige quien la edite.
+- **Fuera de alcance**: la importación de pedidos desde Excel y el resto de módulos con valores. No hay candado en la base: otra vía de escritura podría guardar decimales.
+- Probado con un arnés de navegador sobre la página real `pedidos.html` y los `shared.js` / `existencias.js` / `pedidos.js` / `cotizaciones.js` reales, con Supabase simulado y las 3 órdenes reales: 40 comprobaciones. Cubre:
+  - Detalle: abrir, guardar bloqueado sin preguntar por contabilidad, foco, corregir, total.
+  - «Agregar línea», «Editar», Nuevo Pedido (precio puesto por la lista, bonificado, dos líneas malas) y Cotización.
+  - Línea entregada con y sin admin, orden con precio entero, y la sugerencia en 7 casos.
+
+  También se probó escribiendo con el teclado real: «102.905» y «1.234.567». **No se probó con un usuario real.**
+
 ## Cotizaciones (`pedidos.html` → pestaña «Cotizaciones»)
 
 Propuesta de precios para un cliente **o prospecto**. Si el cliente la acepta, se ajusta si hace falta y se convierte en pedido. Vive dentro de Pedidos (botón «📝 Nueva Cotización» junto a

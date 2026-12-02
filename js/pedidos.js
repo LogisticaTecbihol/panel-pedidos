@@ -2468,6 +2468,7 @@ async function openDetail(idx) {
         '</td>' +
       '</tr>';
     }).join('');
+    _vuniMarcarTodos('.md-vuni');   // una línea ya guardada con decimales sale en rojo al abrir
   }
 
   resetNewLineForm();
@@ -2559,6 +2560,75 @@ function closeModal() {
 document.getElementById('overlay').addEventListener('click', function(e) { if (isBackdropClick(e)) closeModal(); });
 
 // ── Detail line helpers ──
+// ── Valor unitario con decimales (2026-12-02, caso RESO #135) ──
+// En Colombia se escribe el punto de miles («102.905»), pero el campo numérico lo toma como punto
+// decimal: queda en 102,905 pesos y el total sale 1.000 veces menor. Ninguna lista de precios trae
+// decimales, así que un valor unitario con decimales (o un texto que el campo no entiende, como
+// «1.234.567») se marca en rojo con la sugerencia y NO deja guardar hasta corregirlo.
+// Campos: detalle de la orden (.md-vuni), «Agregar línea de producto» (#nl-vunitario),
+// «Editar» (.ed-vuni) y Nuevo Pedido / Traslado / Cotización (.nv-vuni).
+// Un campo deshabilitado (línea entregada, sin ser admin) no se marca ni frena: no se puede corregir.
+function _esCampoVuni(el) {
+  return !!(el && el.classList && (el.id === 'nl-vunitario' ||
+    el.classList.contains('md-vuni') || el.classList.contains('ed-vuni') || el.classList.contains('nv-vuni')));
+}
+function _vuniProblema(inp) {
+  if (!inp || inp.disabled) return '';
+  if (inp.validity && inp.validity.badInput) return 'invalido';
+  var n = Number(inp.value);
+  return (isFinite(n) && n % 1 !== 0) ? 'decimales' : '';
+}
+// Lo que probablemente quiso escribir: «102.905» → 102905; «1.234.567» (el campo lo deja en 1.234567)
+// → 1234567; «18.6» (guardado así desde «18.600») → 18600. Con menos de 3 cifras tras el punto se
+// completan con ceros; con 3 o más basta quitar el punto. Es solo la sugerencia del aviso: nunca se aplica sola.
+function _vuniSugerido(valor) {
+  var m = /^\s*(\d*)\.(\d+)\s*$/.exec(String(valor));
+  if (m) return Number((m[1] || '0') + (m[2].length < 3 ? (m[2] + '000').slice(0, 3) : m[2]));
+  return Math.round(Number(valor) * 1000);
+}
+function _vuniMensaje(inp) {
+  var p = _vuniProblema(inp);
+  if (p === 'invalido') return 'Valor no válido: escríbelo sin puntos ni comas (p. ej. 102905).';
+  if (p === 'decimales') {
+    var sug = _vuniSugerido(inp.value);
+    return 'Tiene decimales. ¿Quisiste decir ' + fmtMoney(sug) + '? Escríbelo sin punto: ' + sug + '.';
+  }
+  return '';
+}
+// Pinta (o quita) el aviso del campo. Devuelve true si el campo tiene el problema.
+function _vuniMarcar(inp) {
+  if (!inp || !inp.parentNode) return false;
+  var msg = _vuniMensaje(inp);
+  inp.classList.toggle('vuni-error', !!msg);
+  var av = inp.parentNode.querySelector('.vuni-aviso');
+  if (msg) {
+    if (!av) { av = document.createElement('div'); av.className = 'vuni-aviso'; inp.parentNode.appendChild(av); }
+    av.textContent = msg;
+  } else if (av) {
+    av.parentNode.removeChild(av);
+  }
+  return !!msg;
+}
+function _vuniMarcarTodos(selector) {
+  [].slice.call(document.querySelectorAll(selector)).forEach(_vuniMarcar);
+}
+// Antes de guardar: marca todos los campos del selector y, si alguno está mal, avisa, lleva el foco
+// al primero y devuelve false (no se guarda nada).
+function _vuniValidarAntesDeGuardar(selector) {
+  var malos = [].slice.call(document.querySelectorAll(selector)).filter(_vuniMarcar);
+  if (!malos.length) return true;
+  var inp = malos[0];
+  var tr = inp.closest ? inp.closest('tr') : null;
+  var prodInp = tr ? tr.querySelector('input[type="text"]') : null;
+  var prod = prodInp && prodInp.value ? ' (' + prodInp.value.trim() + ')' : '';
+  var linea = inp.dataset && inp.dataset.i !== undefined ? 'de la línea ' + (Number(inp.dataset.i) + 1) + prod : 'del producto nuevo';
+  showToast('⚠️ Revisa el valor unitario ' + linea + ': ' + _vuniMensaje(inp) +
+    (malos.length > 1 ? ' Hay ' + malos.length + ' valores por corregir.' : '') + ' No se guardó nada.', '#e74c3c', 9000);
+  try { inp.focus(); if (inp.select) inp.select(); } catch (e) {}
+  return false;
+}
+document.addEventListener('input', function(e) { if (_esCampoVuni(e.target)) _vuniMarcar(e.target); });
+
 function updateDetailLine(i) {
   var dl = detailWorkingLines[i];
   if (dl && norm(dl.Estado_Entrega || '') === 'entregado' && !AUTH.isAdmin()) return;
@@ -3799,6 +3869,8 @@ async function guardarYEnviar() {
 }
 
 async function _guardarYEnviarCore(c) {
+  // Antes de preguntar por el envío a contabilidad: un valor unitario con decimales no se guarda.
+  if (!_vuniValidarAntesDeGuardar('.md-vuni')) return;
   // Solo se envía el paquete a contabilidad cuando este guardado emite
   // una remisión al cliente, es decir cuando hay entregas directas
   // pendientes (asignaciones desde la misma empresa del pedido). Si solo
@@ -4110,6 +4182,7 @@ async function _remisionUsadaEnOtraOrden(rem, c, idsPropios) {
 async function guardarTodo() {
   if (activeIdx === null) return;
   var c = consecs[activeIdx];
+  if (!_vuniValidarAntesDeGuardar('.md-vuni')) return;
 
   // Antes de generar la remisión consecutiva más abajo: si cancela, no se "quema".
   if (!_avisarCompromisoMismoDia(
@@ -4754,6 +4827,7 @@ function calcNewLineTotal() {
   var cant = Number(document.getElementById('nl-cantidad').value) || 0;
   var vuni = Number(document.getElementById('nl-vunitario').value) || 0;
   document.getElementById('nl-vtotal').value = cant * vuni;
+  _vuniMarcar(document.getElementById('nl-vunitario'));
 }
 
 function resetNewLineForm() {
@@ -4761,6 +4835,7 @@ function resetNewLineForm() {
   document.getElementById('nl-presentacion').value = '';
   document.getElementById('nl-cantidad').value = '';
   document.getElementById('nl-vunitario').value = '';
+  _vuniMarcar(document.getElementById('nl-vunitario'));
   document.getElementById('nl-vtotal').value = '';
   var nlBonif = document.getElementById('nl-bonificado');
   if (nlBonif) nlBonif.checked = false;
@@ -4770,6 +4845,7 @@ function resetNewLineForm() {
 
 async function agregarNuevaLinea() {
   if (activeIdx === null) return;
+  if (!_vuniValidarAntesDeGuardar('#nl-vunitario')) return;
   var producto = document.getElementById('nl-producto').value.trim();
   var presentacion = document.getElementById('nl-presentacion').value.trim();
   var cantidad = Number(document.getElementById('nl-cantidad').value) || 0;
@@ -4971,6 +5047,7 @@ function renderEditLines() {
       '</td></tr>';
   }).join('');
   updateEditTotal();
+  _vuniMarcarTodos('.ed-vuni');
   edProdACs.forEach(function(ac) { ac.destroy(); });
   edProdACs = [];
   if (productosCache && editIdx !== null) {
@@ -5058,6 +5135,7 @@ function removeEditLine(i) {
 
 async function saveEdit() {
   if (editIdx === null) return;
+  if (!_vuniValidarAntesDeGuardar('.ed-vuni')) return;
 
   if (!_avisarCompromisoMismoDia(
         document.getElementById('ed-fecha').value,
@@ -6515,6 +6593,7 @@ function renderNuevoLines() {
   updateNuevoTotal();
   setupProductoAutocomplete();
   _toggleNvProductos();
+  _vuniMarcarTodos('.nv-vuni');
 }
 
 function updateNuevoLine(i) {
@@ -6525,6 +6604,7 @@ function updateNuevoLine(i) {
   var vtots = document.querySelectorAll('.nv-vtot');
   if (vtots[i]) vtots[i].value = nuevoProductos[i].valor_total;
   updateNuevoTotal();
+  _vuniMarcar(document.querySelectorAll('.nv-vuni')[i]);   // también cuando el precio lo pone la lista
 }
 
 function onNvBonifChange(i, checked) {
@@ -6588,6 +6668,8 @@ function _avisarCompromisoMismoDia(fecha, compromiso, original) {
 }
 
 async function guardarNuevoPedido() {
+  // Vale para pedido, traslado y cotización (mismo formulario): un valor unitario con decimales no se guarda.
+  if (!_vuniValidarAntesDeGuardar('.nv-vuni')) return;
   // «Modo cotización»: el mismo botón guarda una cotización (js/cotizaciones.js), no un pedido.
   if (_nvEsCotizacion) return guardarCotizacion();
   syncNuevoFromDOM();
