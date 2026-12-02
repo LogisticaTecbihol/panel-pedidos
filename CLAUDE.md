@@ -713,6 +713,31 @@ los huecos estaban en el código de cada módulo.
 - Probado con un arnés de navegador sobre los archivos reales (`with(scope)` con Supabase, PDF y DOM simulados; 85 comprobaciones): `NOTIF` (reintento, sin contabilidad, contabilidad = quien guarda, externas, fallo parcial/total,
   franja persistente) y el alta/edición de Reenvases, Ingresos, Bodega NC y el trámite masivo de Devoluciones (confirmación única, un PDF por devolución a su empresa, envío caído, cancelar). **No se probó con usuarios reales ni contra Storage real.**
 
+## Devoluciones y Cambios: la solicitud va en el PDF automático a contabilidad
+
+Caso 2026-12-02: a Karol Quiroga (contabilidad PARCELAR) le llegó la PARCELAR-RE-0143 (devolución #28, AGROVERT SAS) **sin la solicitud**. No era un fallo puntual. Desde el 3 de agosto
+la solicitud solo iba en el botón manual «📨 Enviar Ingreso / Salida» del detalle. El envío automático (agregado el 28 de agosto) armaba solo las remisiones, en Devoluciones y en Cambios.
+Ahora los envíos automáticos agregan la solicitud **al final, después de las remisiones**, igual que el botón manual (mismo número de páginas, comprobado):
+
+- **Devoluciones** (`js/devoluciones.js`, helper `_devAgregarSolicitudPDF(doc, head, lines)` que reutiliza `_dataDevSolicitud`). Aplica en tres envíos:
+  - «✓ Tramitar y enviar» (`saveTramitarDev`): la solicitud incluye las líneas agregadas en el trámite, que quedan como parte de la devolución.
+  - El «Tramitar» masivo (`_devEnviarContabilidad`, parámetro nuevo `solicitud` = `devLineasBase(key)`): un PDF por devolución, cada uno con SU solicitud.
+  - La remisión adicional de «Reabrir» (`guardarReabrirDev`).
+- **Cambios de Mercancía** (`js/cambios.js`, `saveGestionarCam`): **cada pasada** de «Gestionar» lleva la solicitud OP-PDC-FO11 (decisión del usuario), con el estado que deja esa pasada.
+  `exportarCamSolicitudPDF` acepta `opts.ctx` (`{head, lines, cambiar, entregar}`) para armarla fuera del detalle; sin `ctx` sigue usando el cambio que se está viendo.
+- **Si la solicitud no se puede armar, la remisión sale igual**, sola y sin hoja en blanco: el error queda en la consola y no se reporta como fallo de envío. El título y la referencia del aviso no cambiaron.
+- **Fuera de alcance**:
+  - El envío automático de Cambios sigue sin las remisiones de traslado de las OC: el botón manual sí las incluye.
+  - No cambió la remisión de ingreso de una devolución de muestra (`muestras.js`).
+  - No se reenvió nada de lo ya enviado. La solicitud de algo anterior se manda con «📨 Enviar Ingreso» o «📨 Enviar Solicitud» del detalle.
+- Probado con un arnés de navegador sobre la página real `devoluciones.html` y los `shared.js` / `pdf-remision.js` / `existencias.js` / `devoluciones.js` / `cambios.js` reales, con Supabase simulado: 36 comprobaciones. Cubre:
+  - El caso de Karol y la paridad de páginas con el envío manual.
+  - Ingreso + salida con una línea agregada en el trámite; trámite masivo de dos devoluciones; remisión adicional.
+  - Cambio con ENTREGAR (solo ingreso, parcial) y cambio solo CAMBIAR en dos pasadas.
+  - Falla al armar cada solicitud; la solicitud del detalle sin `ctx`.
+
+  La versión anterior, con el mismo arnés, da 13 de 31 (sin solicitud). **No se probó con usuarios reales ni contra Supabase / Storage reales.**
+
 ## Bodegas satélite / consignación: inventario propio por bodega (piloto IASO)
 
 **Estado (2026-11-17): MIGRACIONES APLICADAS EN PRODUCCIÓN y código publicado en `main`; las 3 bodegas del piloto ya están habilitadas (`BodegaConfig`, corte 2026-10-01). La prueba guiada se CERRÓ el 2026-11-18 (ver al final de esta sección): hoy no hay usuarios de bodega ni movimientos.** Las 5 migraciones se aplicaron

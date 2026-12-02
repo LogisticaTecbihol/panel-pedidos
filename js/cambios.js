@@ -1462,6 +1462,16 @@ async function saveGestionarCam() {
           if (rS) jsPDFDoc = rS.doc;
         }
         if (jsPDFDoc) {
+          // + la solicitud (OP-PDC-FO11) en cada pasada, como el botón «📨 Enviar» del detalle. Si no se puede
+          // armar, sale solo con las remisiones: lo indispensable es que la remisión llegue.
+          try {
+            exportarCamSolicitudPDF({ return_doc: true, _doc: jsPDFDoc, ctx: {
+              head: Object.assign({}, head, { Estado: result.estado || head.Estado || 'Pendiente' }),
+              lines: camLines,
+              cambiar: camLines.filter(function(l) { return l.Tipo_Linea === 'CAMBIAR'; }),
+              entregar: camLines.filter(function(l) { return l.Tipo_Linea === 'ENTREGAR'; })
+            } });
+          } catch (eSol) { console.error('No se pudo agregar la solicitud de cambio al PDF', eSol); }
           var refP = [(head.Consecutivo||'')];
           if (_finalRemIngC) refP.push('RE ' + _finalRemIngC);
           if (_finalRemSalC) refP.push('RS ' + _finalRemSalC);
@@ -1533,9 +1543,10 @@ function _camViewContext() {
   return { head: head, lines: lines, cambiar: linesCambiar, entregar: linesEntregar };
 }
 
+// opts.ctx: { head, lines, cambiar, entregar } para armarla fuera del detalle (envío automático de «Gestionar»)
 function exportarCamSolicitudPDF(opts) {
   opts = opts || {};
-  var ctx = _camViewContext();
+  var ctx = opts.ctx || _camViewContext();
   if (!ctx) return;
   var head = ctx.head;
 

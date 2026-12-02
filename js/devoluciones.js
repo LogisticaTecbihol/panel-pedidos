@@ -1102,6 +1102,22 @@ function _dataDevSolicitud(ctx) {
   };
 }
 
+// Agrega la solicitud de devolución al final del PDF de remisiones que va a contabilidad (lo mismo que
+// hace el botón «📨 Enviar Ingreso / Salida»). Si no se puede armar, el PDF sale solo con las remisiones:
+// lo indispensable es que la remisión llegue.
+function _devAgregarSolicitudPDF(doc, head, lines) {
+  if (!doc || !lines || !lines.length) return false;
+  try {
+    var sd = _dataDevSolicitud({ head: head || lines[0], lines: lines });
+    if (!sd) return false;
+    generarRemisionPDF(Object.assign({}, sd, { return_doc: true, _doc: doc }));
+    return true;
+  } catch (e) {
+    console.error('No se pudo agregar la solicitud de devolución al PDF', e);
+    return false;
+  }
+}
+
 function exportarDevSolicitudPDF(opts) {
   opts = opts || {};
   var ctx = _devViewContext();
@@ -2347,6 +2363,10 @@ async function saveTramitarDev() {
           if (rS) jsPDFDoc = rS.doc;
         }
         if (jsPDFDoc) {
+          // + la solicitud (con las líneas agregadas en este trámite, que quedan como parte de la devolución)
+          _devAgregarSolicitudPDF(jsPDFDoc, head, devLines.concat(validNewLines.map(function(l) {
+            return { Producto: l.Producto, Presentacion: l.Presentacion || '', Cantidad: Number(l.Cantidad) || 0, Valor_Unitario: 0, Valor_Total: 0 };
+          })));
           var refP = [(head.Consecutivo||'')];
           if (_finalRemIng) refP.push('RE ' + _finalRemIng);
           if (_finalRemSal) refP.push('RS ' + _finalRemSal);
@@ -2562,6 +2582,7 @@ async function guardarReabrirDev() {
           if (rS) jsPDFDoc = rS.doc;
         }
         if (jsPDFDoc) {
+          _devAgregarSolicitudPDF(jsPDFDoc, head, devLines);
           var refP = [(head.Consecutivo||'')];
           if (remIng) refP.push('RE ' + remIng);
           if (remSal) refP.push('RS ' + remSal);
@@ -3092,7 +3113,8 @@ document.getElementById('bulk-tramitar-dev-overlay').addEventListener('click', f
 
 // PDF de las remisiones de UNA devolución (ingreso y/o salida) a la contabilidad de su empresa.
 // Mismo formato que el envío de «Tramitar y enviar»; lo usa el trámite masivo.
-// o: { empresa, head, lineas:[{Producto,Presentacion,Cant_Entregada}], ingreso:{rem,bodega,fecha}|null, salida:{rem,bodega,fecha}|null }
+// o: { empresa, head, lineas:[{Producto,Presentacion,Cant_Entregada}], ingreso:{rem,bodega,fecha}|null, salida:{rem,bodega,fecha}|null,
+//      solicitud: líneas originales de la devolución (devLineasBase) → se agrega la solicitud al final }
 async function _devEnviarContabilidad(o) {
   var head = o.head || {};
   var entregas = o.lineas.map(function(l) {
@@ -3114,6 +3136,7 @@ async function _devEnviarContabilidad(o) {
     if (rS && rS.doc) doc = rS.doc;
   }
   if (!doc) throw new Error('no se pudo armar el PDF de la remisión');
+  if (o.solicitud) _devAgregarSolicitudPDF(doc, null, o.solicitud);
   var refP = [(head.Consecutivo || '')];
   if (o.ingreso && o.ingreso.rem) refP.push('RE ' + o.ingreso.rem);
   if (o.salida && o.salida.rem) refP.push('RS ' + o.salida.rem);
@@ -3213,7 +3236,8 @@ async function saveBulkTramitarDev() {
               empresa: lines[0].Empresa || '', head: lines[0],
               lineas: lines.map(function(l, i) { return { Producto: l.Producto, Presentacion: l.Presentacion, Cant_Entregada: lineas[i].Cant_Entregada }; }),
               ingreso: (ingresoEnabled && _remIngB) ? { rem: _remIngB, bodega: bodegaIngreso, fecha: fechaIngreso } : null,
-              salida: (salidaEnabled && _remSalB) ? { rem: _remSalB, bodega: bodegaSalida, fecha: fechaSalida } : null
+              salida: (salidaEnabled && _remSalB) ? { rem: _remSalB, bodega: bodegaSalida, fecha: fechaSalida } : null,
+              solicitud: devLineasBase(key)
             });
           } catch (eEnv) {
             console.error('Auto-send contabilidad error', eEnv);
