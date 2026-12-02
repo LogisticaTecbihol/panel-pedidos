@@ -127,7 +127,6 @@
       <h3>🚗 Vehículos <span id="row-ct" style="font-weight:400;color:#718096"></span></h3>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <button class="btn-dl" id="btn-nuevo" onclick="vvAbrirNuevo()" style="background:#1a5276;display:none">➕ Agregar vehículo</button>
-        <button class="btn-dl" id="btn-aviso" onclick="vvAbrirAviso()" style="background:#128c7e;display:none">📲 Enviar aviso ahora</button>
         <button class="btn-dl" onclick="vvCargar()">🔄 Actualizar</button>
       </div>
     </div>
@@ -217,31 +216,6 @@
   </div>
 </div>
 
-<!-- MODAL: Enviar aviso ahora (vista previa + confirmación) -->
-<div class="overlay" id="aviso-overlay">
-  <div class="modal-box" style="max-width:620px">
-    <div class="mhdr" style="background:linear-gradient(135deg,#0e6655,#128c7e)">
-      <div style="flex:1">
-        <h2>📲 Enviar aviso ahora</h2>
-        <div style="font-size:0.78rem;opacity:0.9;margin-top:4px">Resumen completo de lo vencido o que vence en 30 días o menos</div>
-      </div>
-      <button class="btn-close" onclick="vvCerrarAviso()">✕</button>
-    </div>
-    <div class="mbody">
-      <div id="aviso-estado" style="font-size:0.86rem;color:#4a5568;margin-bottom:10px"></div>
-      <pre class="vv-pre" id="aviso-texto" style="display:none"></pre>
-      <div id="aviso-error" class="vv-err" style="display:none"></div>
-      <div class="vv-aviso">Se enviará al grupo de WhatsApp configurado. El aviso automático de cada día no se afecta: sigue avisando solo lo nuevo.</div>
-    </div>
-    <div class="mftr">
-      <div class="mftr-btns">
-        <button class="btn-cancel" onclick="vvCerrarAviso()">Cancelar</button>
-        <button class="btn-confirm" id="btn-aviso-ok" onclick="vvEnviarAviso()" style="background:#128c7e" disabled>📲 Enviar al grupo</button>
-      </div>
-    </div>
-  </div>
-</div>
-
 <!-- MODAL: Ver un aviso del historial -->
 <div class="overlay" id="msg-overlay">
   <div class="modal-box" style="max-width:620px">
@@ -270,6 +244,6 @@
 <script src="js/shared.js?v=20261023a"></script>
 <script src="js/auth.js?v=20261125b"></script>
 <script src="js/notificaciones.js?v=20261202a"></script>
-<script src="js/vehiculos-vencimientos.js?v=20261125a"></script>
+<script src="js/vehiculos-vencimientos.js?v=20261202a"></script>
 </body>
 </html>

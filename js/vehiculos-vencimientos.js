@@ -2,13 +2,12 @@
 // Vencimientos de vehículos — SOAT y técnico-mecánica por placa
 // Tablas: VehiculosVencimientos, VehiculosVencimientosDocs, VehiculosVencimientosAvisos
 // (supabase/migrations/create_vehiculos_vencimientos.sql). El aviso diario al grupo de WhatsApp lo
-// manda la Edge Function `vencimientos-vehiculos-aviso` (pg_cron); aquí solo se editan los datos,
-// se ve el historial y se dispara «Enviar aviso ahora» (vista previa + confirmación).
-// Permisos: ver = módulo `vehiculos_vencimientos`; editar y enviar = además `vehiculos_vencimientos_editar`
+// manda la Edge Function `vencimientos-vehiculos-aviso` (pg_cron; desactivado desde el 2026-12-02); aquí solo
+// se editan los datos y se ve el historial. El botón «Enviar aviso ahora» se quitó el 2026-12-02 (pedido del usuario).
+// Permisos: ver = módulo `vehiculos_vencimientos`; editar = además `vehiculos_vencimientos_editar`
 // (el administrador siempre; el rol lector nunca escribe). La base lo exige por RLS; aquí solo se oculta.
 // ══════════════════════════════════════════════════════════════
 
-var VV_REGION_FUNCION = 'us-west-2';   // misma región que la base (ver solicitudes-mercadeo.js)
 var VV_DOCS = [
   { key: 'SOAT',          label: 'SOAT' },
   { key: 'TECNOMECANICA', label: 'Técnico-mecánica' }
@@ -21,9 +20,7 @@ var _vv = {
   docs: {},           // { vehiculo_id: { SOAT: fila, TECNOMECANICA: fila } }
   avisos: [],         // últimos avisos (historial)
   editId: null,
-  puedeEditar: false,
-  avisoListo: false,
-  enviando: false
+  puedeEditar: false
 };
 
 function vvEl(id) { return document.getElementById(id); }
@@ -113,7 +110,6 @@ async function vvCargar() {
     _vv.puedeEditar = vvPuedeEditar();
     await vvLeerDatos();
     vvEl('btn-nuevo').style.display = _vv.puedeEditar ? '' : 'none';
-    vvEl('btn-aviso').style.display = _vv.puedeEditar ? '' : 'none';
     vvEl('th-accion').style.display = _vv.puedeEditar ? '' : 'none';
     vvEl('load-zone').style.display = 'none';
     vvEl('main').style.display = 'block';
@@ -350,87 +346,6 @@ async function vvGuardar() {
   }
 }
 
-// ── Edge Function (con el mensaje de error legible) ──
-async function vvInvocarAviso(action) {
-  var res = await _sb.functions.invoke('vencimientos-vehiculos-aviso', { body: { action: action }, region: VV_REGION_FUNCION });
-  if (res.error) {
-    var msg = 'No se pudo completar la operación';
-    try {
-      var j = await res.error.context.json();
-      if (j && j.error) msg = j.error;
-    } catch (_e) { /* sin cuerpo legible */ }
-    throw new Error(msg);
-  }
-  if (!res.data) throw new Error('Respuesta inesperada del servidor');
-  return res.data;
-}
-
-// ── Enviar aviso ahora ──
-function vvAvisoError(msg) {
-  var e = vvEl('aviso-error');
-  e.textContent = msg || '';
-  e.style.display = msg ? 'block' : 'none';
-}
-
-async function vvAbrirAviso() {
-  if (!_vv.puedeEditar) return;
-  _vv.avisoListo = false;
-  vvEl('btn-aviso-ok').disabled = true;
-  vvEl('aviso-texto').style.display = 'none';
-  vvEl('aviso-texto').textContent = '';
-  vvEl('aviso-estado').textContent = '⏳ Preparando el resumen…';
-  vvAvisoError('');
-  vvEl('aviso-overlay').style.display = 'flex';
-  try {
-    var r = await vvInvocarAviso('vista_previa');
-    if (!r.documentos) {
-      vvEl('aviso-estado').textContent = r.motivo || 'No hay documentos vencidos ni por vencer en los próximos 30 días.';
-      return;
-    }
-    vvEl('aviso-estado').textContent = 'Se enviará este mensaje (' + r.documentos + ' documento' + (r.documentos !== 1 ? 's' : '') + '):';
-    vvEl('aviso-texto').textContent = r.texto;
-    vvEl('aviso-texto').style.display = 'block';
-    _vv.avisoListo = true;
-    vvEl('btn-aviso-ok').disabled = false;
-  } catch (err) {
-    vvEl('aviso-estado').textContent = 'No se pudo preparar el resumen.';
-    vvAvisoError('❌ ' + err.message);
-  }
-}
-
-function vvCerrarAviso() {
-  if (_vv.enviando) return;
-  vvEl('aviso-overlay').style.display = 'none';
-}
-
-async function vvRecargarAvisos() {
-  var r = await _sb.from('VehiculosVencimientosAvisos').select('*').order('Creado_En', { ascending: false }).limit(50);
-  if (!r.error) { _vv.avisos = r.data || []; vvRenderAvisos(); }
-}
-
-async function vvEnviarAviso() {
-  if (!_vv.avisoListo || _vv.enviando) return;
-  _vv.enviando = true;
-  var btn = vvEl('btn-aviso-ok');
-  btn.disabled = true;
-  btn.textContent = '⏳ Enviando...';
-  vvAvisoError('');
-  try {
-    var r = await vvInvocarAviso('enviar');
-    _vv.enviando = false;
-    vvEl('aviso-overlay').style.display = 'none';
-    showToast('✅ Aviso enviado al grupo (' + (r.documentos || 0) + ' documento' + (r.documentos !== 1 ? 's' : '') + ')');
-  } catch (err) {
-    _vv.enviando = false;
-    vvAvisoError('❌ ' + err.message);
-    btn.disabled = false;
-  } finally {
-    _vv.enviando = false;
-    btn.textContent = '📲 Enviar al grupo';
-    vvRecargarAvisos();   // el intento (bueno o fallido) queda en el historial
-  }
-}
-
 // ── Historial: ver un aviso ──
 function vvVerMensaje(i) {
   var a = _vv.avisos[i];
@@ -456,7 +371,6 @@ vvEl('f-inactivos').addEventListener('change', vvRender);
     if (id === 'edit-overlay') vvCerrarEdicion(); else vvCerrarMensaje();
   });
 });
-vvEl('aviso-overlay').addEventListener('click', function(e) { if (isBackdropClick(e)) vvCerrarAviso(); });
 ['ed-placa', 'ed-prop', 'ed-ident'].forEach(function(id) {
   vvEl(id).addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); vvGuardar(); } });
 });
