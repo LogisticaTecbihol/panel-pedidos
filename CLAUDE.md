@@ -1065,7 +1065,8 @@ Pedido 2026-11-26: además del grupo de WhatsApp, quien tiene acceso al módulo 
   avisa con un toast y no vuelve a salir en esa pestaña (ids en `sessionStorage` `notif_pantalla_cerrados` + memoria), para no quedar en un bucle; reaparece en otra pestaña o sesión. Si se leen en otra
   pestaña, la ventana se cierra sola. Varios sin leer salen juntos, el más nuevo arriba. Foco en el botón principal, Tab no sale de la ventana y al cerrar vuelve a donde estaba. **Para otro módulo**: agregarlo a
   `AVISO_PANTALLA` (icono, título, botón). Probado con un arnés de navegador y un Supabase simulado (dos avisos sin leer al cargar, Tab/Shift+Tab, Escape, aviso de otro módulo sin ventana, aviso nuevo por
-  Realtime, leídos en otra pestaña, recarga sin repetir, falla al marcar, «Ver vencimientos» navega, HTML en el título escapado, celular 375 px). **No probado con una sesión real.**
+  Realtime, leídos en otra pestaña, recarga sin repetir, falla al marcar, «Ver vencimientos» navega, HTML en el título escapado, celular 375 px). Publicado el 2026-12-02 (commit `91888c9`) y **probado con
+  la sesión real del admin**: un aviso de prueba insertado por SQL («🧪 PRUEBA del aviso a pantalla completa (no es real)») apareció a pantalla completa y quedó leído 29 s después; ese aviso de prueba se borró el mismo día.
 - **De paso**: `pg_net` había quedado instalado en el esquema `public` (se creó el 2026-11-25 sin indicar esquema) y el asesor de seguridad lo marcaba (`extension_in_public`). Se reinstaló en `extensions` (migración remota
   `pg_net_en_esquema_extensions`; no es reubicable y nada más dependía de él); sus funciones siguen en `net`, así que el cron de WhatsApp no cambió. Comprobado con una llamada sin credenciales a la función: 401.
   `supabase/vencimientos_vehiculos_cron.sql` ya lo crea con `WITH SCHEMA extensions`.
