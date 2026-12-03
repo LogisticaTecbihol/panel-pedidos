@@ -1,6 +1,7 @@
 // PDF de una solicitud de evento (formato MC-ISO-FO01): COPIA del PDF del módulo Eventos de Mercadeo de panel-pqrs
 // (js/panel/eventos-pdf.js), para que Solicitudes de Eventos muestre el MISMO documento: estado y aprobaciones, las secciones
-// 1–5 del formato, archivos adjuntos, el checklist de actividades de Mercadeo con su avance (sin las notas internas), el
+// 1–5 del formato, archivos adjuntos, el checklist de actividades de Mercadeo con su avance y los archivos de cada actividad (sin las
+// notas internas: el puente no las entrega; `solicitud` las imprime solo si llegan), el
 // registro de asistentes (todos los datos de la planilla, decisión del 2026-12-01) y el registro fotográfico del evento.
 //
 // `L`, `vacio`, `fecha`, `p2`, `fechaHora`, `hhmm`, `monto`, `tam`, `etiqueta`, `marcados`, `reducirImagen`, el bloque «Vista previa
@@ -386,8 +387,14 @@ var EVENTO_PDF = (function () {
         head: [['Hecha', 'Actividad', 'Responsable', 'Fecha límite', 'Hecha por']],
         headStyles: { fillColor: AZUL, textColor: 255, fontSize: 8.5 },
         columnStyles: { 0: { cellWidth: 14, halign: 'center' }, 2: { cellWidth: 34 }, 3: { cellWidth: 24 }, 4: { cellWidth: 40 } },
+        // La celda «Actividad» lleva también el detalle: las notas (solo si quien arma el PDF las entrega; el puente no las da a Pedidos)
+        // y los nombres de sus archivos de evidencia (`archivos` de cada fila; su vista previa va en «Evidencia de las actividades»).
         body: chk.map(function (a) {
-          return [a.hecha ? 'Sí' : 'No', L(a.descripcion), vacio(nombreDe(a.responsable_id)), vacio(fecha(a.fecha_limite)),
+          var det = L(a.descripcion), nota = L(a.notas).trim();
+          var arch = (a.archivos || []).map(function (f) { return L(f.nombre_original || 'archivo'); });
+          if (nota) det += '\n\nNotas: ' + nota;
+          if (arch.length) det += '\n' + (nota ? '' : '\n') + (arch.length === 1 ? 'Archivo: ' : 'Archivos (' + arch.length + '): ') + arch.join(', ');
+          return [a.hecha ? 'Sí' : 'No', det, vacio(nombreDe(a.responsable_id)), vacio(fecha(a.fecha_limite)),
             a.hecha ? L(a.hecha_por_nombre) + (a.hecha_en ? '\n' + fechaHora(a.hecha_en) : '') : '-'];
         }),
       });
