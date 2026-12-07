@@ -573,6 +573,42 @@ Reglas:
 
 **No se probó** con usuarios reales desde el navegador.
 
+### Incluir en el maestro un producto que tiene existencia (2026-12-07)
+
+**Estado (2026-12-07): migración remota `producto_maestro_incluir_con_existencia` APLICADA en producción** (con `apply_migration`, el mismo SQL del repo; rollback en `_rollback.sql`). Verificada: las RPC solo para `authenticated`, la interna para nadie (`_producto_clave` es un helper puro, sin datos) y, como un comercial real simulado, la lista devuelve 12 productos en ~0,6 s. **El código se subió a `main` el mismo día** (`pedidos.js?v=20261207c`, `shared.js?v=20261207a`). Con una copia del código sin la migración, la opción simplemente no aparece y todo queda como en la sección anterior.
+
+Si el comercial escribe un nombre que no está en el maestro, pero ese producto **tiene existencia**, la pantalla le ofrece **«➕ Incluir en el maestro»**. Decisiones del usuario:
+- «Incluir» = agregarlo a `maestro_productos`: queda disponible para todos. El trigger de la sección anterior no cambia; ya en el maestro, el producto pasa como cualquier otro.
+- Basta con existencia > 0 en **cualquier** empresa del holding (la tabla `empresas` menos GRANEL; Chía Abagó no cuenta), no solo en la del pedido.
+- Se avisa al administrador por la campanita.
+
+**Base** (todas `SECURITY DEFINER`):
+- `_producto_clave(text)`: la clave sin tildes, mayúsculas ni espacios de más (la misma expresión del trigger).
+- `_productos_existencia_holding()`: interna, no ejecutable por clientes. Mismo cálculo que `get_saldos_holding` (Kardex / Reportes): `_kx_movs('2026-09-01')` desde el primer «Saldo Inicial», por producto y empresa. El nombre es la grafía más usada en los movimientos: así entra al maestro igual que en el inventario. Hace falta porque `get_saldos_holding` exige el módulo `reportes` (al 2026-12-07 solo 1 de 9 comerciales lo tenía).
+- `productos_con_existencia_fuera_maestro()`: la lista para la pantalla (`[{producto,total,por_empresa}]`). La llaman los roles que escriben en Pedidos (admin, editor, contabilidad, gerente_iaso, remisionador, comercial); los demás reciben 42501. Al 2026-12-07 trae 12 productos (p. ej. MIMOX ZN, RESO 93; PONY NPK 13-3-43 * 25 KLS, RESO 194) y tarda ~260 ms.
+- `incluir_producto_maestro_con_existencia(p_producto)`:
+  - Pide los mismos roles y bloquea por clave (`pg_advisory_xact_lock`).
+  - Si el producto ya está en el maestro, devuelve `agregado:false` con su grafía.
+  - **Vuelve a comprobar la existencia** y, si no hay, rechaza.
+  - Inserta en `maestro_productos` (auditado; `creado_por` = quien lo incluye).
+  - Avisa a los administradores activos, menos a quien lo incluyó (módulo `pedidos`, sin referencia: el clic abre `pedidos.html`). Ejemplo: «➕ Producto agregado al maestro: MIMOX ZN» / «<nombre> (comercial) lo agregó desde Pedidos: … tiene existencia (RESO 93 ud).». Si el aviso falla, queda como WARNING y no frena la inclusión.
+
+**Pantalla** (`js/pedidos.js`, bloque «Rol comercial»; solo para el comercial; `apiGet('getProductosExistenciaFueraMaestro')` y `apiPost({action:'incluirProductoMaestro'})` en `shared.js`):
+- La lista se lee al usarla y se relee cada 5 min (`_PROD_FUERA_TTL`). Si falla (o falta la migración), la opción no aparece y se reintenta al minuto.
+- **Buscador** (los cuatro campos de producto): al final de las sugerencias salen estos productos, con «➕ no está en el maestro · existencia: RESO 93 ud · elígelo para incluirlo». Elegir uno pide confirmación y lo incluye.
+- **Al salir del campo** con ese nombre escrito: toma la grafía del inventario y muestra en ámbar «No está en el maestro de productos, pero tiene existencia (…)» con el botón.
+- **Al guardar** con uno sin incluir: frena con «…usa «➕ Incluir en el maestro» junto al campo». Con un nombre sin existencia, el aviso dice «…y no tiene existencia» (solo si la lista cargó). No se guarda nada.
+- Al incluir: confirmación («Quedará disponible para todos y se le avisará al administrador»), toast de éxito y el campo queda bien. Si la RPC falla, sale un toast de error, el campo sigue en rojo y la lista se relee.
+
+**Probado**:
+- La migración en una transacción revertida contra producción con un comercial y un administrador reales simulados: la existencia es idéntica a `get_saldos_holding` (0 diferencias); 12 en la lista; incluir con otra grafía y espacios; repetir; producto ya en el maestro; sin existencia; vacío; el trigger acepta el pedido después; aviso al admin con el texto; lector, despachador y `anon` bloqueados; el admin no se avisa a sí mismo. Al terminar no quedó nada.
+- Un arnés de navegador sobre la página real `pedidos.html` y los `shared.js` / `pedidos.js` / `cotizaciones.js` reales, con Supabase simulado:
+  - Nuevo Pedido, detalle (buscador), «Agregar línea», «Editar» y cotización: sugerencia, confirmación (cancelar no llama a nada), botón, bloqueo al guardar y guardado después de incluir.
+  - Sin existencia, lista caída, inclusión fallida y lista vieja que se relee.
+  - El rol editor sin cambios.
+
+**No se probó** con usuarios reales ni el aviso en la campanita en vivo.
+
 ## Cotizaciones (`pedidos.html` → pestaña «Cotizaciones»)
 
 Propuesta de precios para un cliente **o prospecto**. Si el cliente la acepta, se ajusta si hace falta y se convierte en pedido. Vive dentro de Pedidos (botón «📝 Nueva Cotización» junto a

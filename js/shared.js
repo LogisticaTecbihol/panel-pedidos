@@ -423,6 +423,13 @@ async function apiGet(action, opts) {
         source: 'maestro_productos'
       };
     }
+    // Productos con existencia > 0 en alguna empresa del holding que NO están en el maestro (rol comercial:
+    // los puede incluir). RPC productos_con_existencia_fuera_maestro (producto_maestro_incluir_con_existencia.sql).
+    if (action === 'getProductosExistenciaFueraMaestro') {
+      var res = await _sb.rpc('productos_con_existencia_fuera_maestro');
+      if (res.error) return { ok: false, error: res.error.message, productos: [] };
+      return { ok: true, productos: Array.isArray(res.data) ? res.data : [] };
+    }
     if (action === 'getClientesUnicos') {
       var allData = [], from = 0, pageSize = 1000;
       while (true) {
@@ -2543,6 +2550,14 @@ async function _apiPostCore(body) {
       var res = await _sb.from('maestro_productos').upsert(rows, { onConflict: 'Producto', ignoreDuplicates: true });
       if (res.error) return { ok: false, error: res.error.message };
       return { ok: true, added: rows.length };
+    }
+
+    // Incluye en el maestro un producto que no está pero tiene existencia (lo valida la base y avisa al admin).
+    if (action === 'incluirProductoMaestro') {
+      var res = await _sb.rpc('incluir_producto_maestro_con_existencia', { p_producto: body.producto || '' });
+      if (res.error) return { ok: false, error: res.error.message };
+      var d = res.data || {};
+      return { ok: true, producto: d.producto || '', agregado: !!d.agregado, total: d.total, por_empresa: d.por_empresa || {} };
     }
 
     if (action === 'registrarClienteNuevoDesdePedido') {

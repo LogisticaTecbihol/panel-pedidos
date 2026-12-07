@@ -2479,10 +2479,7 @@ async function openDetail(idx) {
       if (input.disabled) return;
       _mdProdACs.push(initAutocomplete(input, {
         items: function() { return _prodItemsAC(c.Nombre_Empresa); },
-        display: function(p) {
-          return '<strong>' + escHtml(p.producto) + '</strong>' +
-                 (p.presentacion ? ' <span class="ac-sub">— ' + escHtml(p.presentacion) + '</span>' : '');
-        },
+        display: _prodDisplayAC,
         match: function(p, val) {
           return ((p.producto||'') + ' ' + (p.presentacion||'')).toLowerCase().indexOf(val) >= 0;
         },
@@ -2498,10 +2495,7 @@ async function openDetail(idx) {
   if (productosCache) {
     nlProdAC = initAutocomplete(nlProd, {
       items: function() { return _prodItemsAC(c.Nombre_Empresa); },
-      display: function(p) {
-        return '<strong>' + escHtml(p.producto) + '</strong>' +
-               (p.presentacion ? ' <span class="ac-sub">— ' + escHtml(p.presentacion) + '</span>' : '');
-      },
+      display: _prodDisplayAC,
       match: function(p, val) {
         return ((p.producto||'') + ' ' + (p.presentacion||'')).toLowerCase().indexOf(val) >= 0;
       },
@@ -2669,16 +2663,119 @@ function _esCampoProd(el) {
 // getMaestroProductos) o las marcadas _maestro (agregarProductosNuevosAlMaestro, ya insertadas en la tabla).
 var _prodMaestroLista = null;   // maestro leído aparte cuando productosCache no lo trae (falló la carga inicial)
 function _prodEsMaestro(p) { return !!p && (!p.empresa || !!p._maestro); }
+// ¿Se leyó el maestro COMPLETO? (filas de getMaestroProductos: sin empresa y sin la marca _maestro, que solo
+// llevan los productos agregados en esta sesión). Sin él no se puede decir que un nombre «no está».
+function _prodMaestroCargado() {
+  return !!(_prodMaestroLista && _prodMaestroLista.length) ||
+    (productosCache || []).some(function(p) { return p && !p.empresa && !p._maestro; });
+}
 function _prodMaestroItems() {
   var desdeCache = (productosCache || []).filter(_prodEsMaestro);
-  return desdeCache.length ? desdeCache : (_prodMaestroLista || []);
+  if (!_prodMaestroLista) return desdeCache;
+  var ya = {};
+  _prodMaestroLista.forEach(function(p) { ya[_normTxt(p.producto)] = true; });
+  return _prodMaestroLista.concat(desdeCache.filter(function(p) { return !ya[_normTxt(p.producto)]; }));
 }
-// Sugerencias del buscador de producto: para el comercial, solo el maestro; para los demás, como siempre.
+// ── Productos con existencia que NO están en el maestro: el comercial los puede incluir ──
+// RPC productos_con_existencia_fuera_maestro (supabase/migrations/producto_maestro_incluir_con_existencia.sql):
+// existencia > 0 en alguna empresa del holding, mismo cálculo que Kardex. Se relee cada 5 minutos; si falla
+// (o la migración no está), la opción simplemente no aparece y se reintenta al minuto.
+var _prodFuera = null, _prodFueraEn = 0, _prodFueraCargando = null, _prodFueraOk = false;
+var _PROD_FUERA_TTL = 5 * 60 * 1000;
+function _prodFueraCargar(forzar) {
+  if (!_prodMaestroAplica()) return Promise.resolve([]);
+  if (!forzar && _prodFuera && Date.now() - _prodFueraEn < _PROD_FUERA_TTL) return Promise.resolve(_prodFuera);
+  if (_prodFueraCargando) return _prodFueraCargando;
+  _prodFueraCargando = Promise.resolve()
+    .then(function() { return apiGet('getProductosExistenciaFueraMaestro'); })
+    .then(function(r) {
+      if (r && r.ok) { _prodFuera = r.productos || []; _prodFueraEn = Date.now(); _prodFueraOk = true; }
+      else { _prodFuera = _prodFuera || []; _prodFueraEn = Date.now() - _PROD_FUERA_TTL + 60000; }
+      return _prodFuera;
+    })
+    .catch(function() { _prodFuera = _prodFuera || []; _prodFueraEn = Date.now() - _PROD_FUERA_TTL + 60000; return _prodFuera; })
+    .then(function(lista) { _prodFueraCargando = null; return lista; });
+  return _prodFueraCargando;
+}
+// El producto con existencia fuera del maestro que corresponde a `nombre` (sin tildes ni mayúsculas), o null.
+function _prodFueraBuscar(nombre) {
+  var k = _normTxt(nombre);
+  if (!k || !_prodFuera) return null;
+  for (var i = 0; i < _prodFuera.length; i++) {
+    if (_normTxt(_prodFuera[i].producto) === k && !_prodMaestroCanonico(_prodFuera[i].producto)) return _prodFuera[i];
+  }
+  return null;
+}
+// «RESO 93 ud · IAS 5 ud»
+function _prodExistTxt(f) {
+  var pe = (f && f.por_empresa) || {};
+  return Object.keys(pe).map(function(emp) {
+    return { s: getSigla(emp), q: Number(pe[emp]) || 0 };
+  }).sort(function(a, b) { return a.s < b.s ? -1 : a.s > b.s ? 1 : 0; }).map(function(x) {
+    return x.s + ' ' + x.q.toLocaleString('es-CO') + ' ud';
+  }).join(' · ');
+}
+// Sugerencias del buscador de producto: para el comercial, el maestro y, al final, los productos con existencia
+// que no están en el maestro (elegir uno pregunta si se incluye); para los demás, como siempre.
 function _prodItemsAC(emp) {
-  if (_prodMaestroAplica()) return _prodMaestroItems();
+  if (_prodMaestroAplica()) {
+    if (!_prodFuera || Date.now() - _prodFueraEn >= _PROD_FUERA_TTL) _prodFueraCargar();   // para la próxima búsqueda
+    var fuera = (_prodFuera || []).filter(function(f) { return !_prodMaestroCanonico(f.producto); })
+      .map(function(f) { return { producto: f.producto, presentacion: '', empresa: '', _fuera: f }; });
+    return _prodMaestroItems().concat(fuera);
+  }
   var prods = productosCache || [];
   if (emp) prods = prods.filter(function(p) { return !p.empresa || p.empresa === emp; });
   return prods;
+}
+function _prodDisplayAC(p) {
+  if (p && p._fuera) {
+    return '<strong>' + escHtml(p.producto) + '</strong> <span class="ac-sub ac-fuera">➕ no está en el maestro · existencia: ' +
+      escHtml(_prodExistTxt(p._fuera)) + ' · elígelo para incluirlo</span>';
+  }
+  return '<strong>' + escHtml(p.producto) + '</strong>' +
+         (p.presentacion ? ' <span class="ac-sub">— ' + escHtml(p.presentacion) + '</span>' : '');
+}
+// Deja `nombre` como producto del maestro en la caché de esta página (ya se insertó en la base).
+function _prodMarcarEnMaestro(nombre) {
+  if (!productosCache) productosCache = [];
+  var k = _normTxt(nombre), hay = false;
+  productosCache.forEach(function(p) { if (_normTxt(p.producto) === k) { p._maestro = true; hay = true; } });
+  if (!hay) productosCache.push({ producto: nombre, presentacion: '', empresa: '', _maestro: true });
+  _prodMaestroIdx = null;   // reconstruir el índice
+}
+// «➕ Incluir en el maestro»: confirma, lo agrega con la RPC (que vuelve a comprobar la existencia y avisa al
+// administrador) y deja el campo con el nombre incluido. `onSelect`: el del buscador del campo, si lo hay.
+async function _prodIncluir(inp, f, onSelect) {
+  if (!inp || !f || inp._prodIncluyendo) return false;
+  var ok = confirm('«' + f.producto + '» no está en el maestro de productos, pero tiene existencia: ' + _prodExistTxt(f) + '.\n\n' +
+    '¿Incluirlo en el maestro? Quedará disponible para todos y se le avisará al administrador.');
+  if (!ok) return false;
+  inp._prodIncluyendo = true;
+  try {
+    var r = await apiPost({ action: 'incluirProductoMaestro', producto: f.producto });
+    if (!r || !r.ok) {
+      showToast('⚠️ No se pudo incluir «' + f.producto + '» en el maestro: ' + ((r && r.error) || 'error desconocido'), '#e74c3c', 9000);
+      _prodFueraCargar(true);   // la existencia pudo cambiar
+      return false;
+    }
+    var nombre = r.producto || f.producto;
+    _prodMarcarEnMaestro(nombre);
+    _prodFuera = (_prodFuera || []).filter(function(x) { return _normTxt(x.producto) !== _normTxt(nombre); });
+    var sel = onSelect || inp._acOnSelect;
+    if (sel) sel({ producto: nombre, presentacion: '', empresa: '' });
+    if (inp.value !== nombre) inp.value = nombre;
+    _prodMaestroRevisar(inp, true);
+    showToast(r.agregado
+      ? '✅ «' + nombre + '» quedó incluido en el maestro de productos. Se le avisó al administrador.'
+      : '✅ «' + nombre + '» ya estaba en el maestro de productos.', '#27ae60', 6000);
+    return true;
+  } catch (e) {
+    showToast('⚠️ No se pudo incluir «' + f.producto + '» en el maestro: ' + (e && e.message ? e.message : e), '#e74c3c', 9000);
+    return false;
+  } finally {
+    inp._prodIncluyendo = false;
+  }
 }
 var _prodMaestroIdx = null, _prodMaestroIdxSrc = null, _prodMaestroIdxLen = -1, _prodMaestroIdxExtra = null;
 // Nombre exacto del maestro que corresponde a `nombre`, o null si no está.
@@ -2701,12 +2798,12 @@ function _prodMaestroCanonico(nombre) {
 }
 // Carga el maestro si aún no está (o si la carga anterior falló). true si hay maestro para comparar.
 async function _prodMaestroCargar() {
-  if (_prodMaestroItems().length) return true;
+  if (_prodMaestroCargado()) return true;
   try {
     var r = await apiGet('getMaestroProductos');
-    if (r && r.ok && r.productos && r.productos.length) _prodMaestroLista = r.productos;
+    if (r && r.ok && r.productos && r.productos.length) { _prodMaestroLista = r.productos; _prodMaestroIdx = null; }
   } catch (e) { /* se informa abajo */ }
-  return _prodMaestroItems().length > 0;
+  return _prodMaestroCargado();
 }
 // Mapa __row → nombre guardado, para el atributo data-prod-orig de las líneas existentes.
 function _prodOrigPorRow(c) {
@@ -2720,18 +2817,31 @@ function _prodMaestroRevisable(inp) {
   var orig = inp.getAttribute('data-prod-orig');
   return orig === null || _normTxt(inp.value) !== _normTxt(orig);
 }
-function _prodMaestroPintar(inp, msg) {
+// Aviso bajo el campo. Con `fuera` (producto con existencia fuera del maestro) lleva el botón «➕ Incluir en el
+// maestro». Si el aviso ya es el mismo no se rehace: el clic en el botón dispara antes el focusout del campo.
+function _prodMaestroPintar(inp, msg, fuera) {
   if (!inp || !inp.parentNode) return;
   inp.classList.toggle('prod-error', !!msg);
   var av = inp.parentNode.querySelector('.prod-aviso');
-  if (msg) {
-    if (!av) { av = document.createElement('div'); av.className = 'prod-aviso'; inp.parentNode.appendChild(av); }
-    av.textContent = msg;
-  } else if (av) {
-    av.parentNode.removeChild(av);
+  if (!msg) { if (av) av.parentNode.removeChild(av); return; }
+  var clave = msg + '|' + (fuera ? fuera.producto : '');
+  if (av && av.getAttribute('data-clave') === clave) return;
+  if (!av) { av = document.createElement('div'); av.className = 'prod-aviso'; inp.parentNode.appendChild(av); }
+  av.setAttribute('data-clave', clave);
+  av.textContent = msg;
+  if (fuera) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'prod-incluir';
+    b.textContent = '➕ Incluir en el maestro';
+    b.addEventListener('mousedown', function(e) { e.preventDefault(); });   // no le quita el foco al campo
+    b.addEventListener('click', function(e) { e.preventDefault(); e.stopPropagation(); _prodIncluir(inp, fuera); });
+    av.appendChild(document.createTextNode(' '));
+    av.appendChild(b);
   }
 }
-// Revisa un campo: si el nombre está en el maestro lo deja con la grafía exacta; si no, lo marca en rojo.
+// Revisa un campo: si el nombre está en el maestro lo deja con la grafía exacta; si no está pero tiene
+// existencia, lo deja con la grafía del inventario y ofrece incluirlo; si no, lo marca en rojo.
 // `vacioOk`: un campo vacío no se marca. Devuelve el problema ('' si está bien o no aplica).
 function _prodMaestroRevisar(inp, vacioOk) {
   if (!_prodMaestroRevisable(inp)) { _prodMaestroPintar(inp, ''); return ''; }
@@ -2741,14 +2851,27 @@ function _prodMaestroRevisar(inp, vacioOk) {
     _prodMaestroPintar(inp, mv);
     return mv;
   }
-  if (!_prodMaestroItems().length) return '';   // sin maestro no se marca; al guardar se reintenta
+  if (!_prodMaestroCargado()) return '';   // sin maestro no se marca; al guardar se reintenta
   var canon = _prodMaestroCanonico(v);
   if (canon) {
     if (inp.value !== canon) inp.value = canon;
     _prodMaestroPintar(inp, '');
     return '';
   }
+  var f = _prodFueraBuscar(v);
+  if (f) {
+    if (inp.value !== f.producto) inp.value = f.producto;
+    var mf = 'No está en el maestro de productos, pero tiene existencia (' + _prodExistTxt(f) + ').';
+    _prodMaestroPintar(inp, mf, f);
+    return mf;
+  }
   _prodMaestroPintar(inp, _PROD_MAESTRO_MSG);
+  if (!_prodFuera || Date.now() - _prodFueraEn >= _PROD_FUERA_TTL) {   // lista sin cargar o vieja: se consulta y se vuelve a revisar
+    var val = inp.value;
+    _prodFueraCargar().then(function() {
+      if (_prodFuera && inp.isConnected && inp.value === val) _prodMaestroRevisar(inp, vacioOk);
+    });
+  }
   return _PROD_MAESTRO_MSG;
 }
 // Antes de guardar: revisa los campos del selector; si alguno no está en el maestro avisa, lleva el foco al
@@ -2761,14 +2884,20 @@ async function _prodMaestroValidarAntesDeGuardar(selector, vacioOk) {
     showToast('⚠️ No se pudo cargar el maestro de productos para revisar los productos. Revisa la conexión e intenta de nuevo. No se guardó nada.', '#e74c3c', 9000);
     return false;
   }
+  try { await _prodFueraCargar(); } catch (e) { /* sin la lista solo no se ofrece incluir */ }
   var malos = campos.filter(function(inp) { return !!_prodMaestroRevisar(inp, vacioOk); });
   if (!malos.length) return true;
   var inp = malos[0];
   var v = inp.value.trim();
   var linea = inp.dataset && inp.dataset.i !== undefined ? 'de la línea ' + (Number(inp.dataset.i) + 1) : 'que vas a agregar';
-  var msg = v
-    ? '⚠️ El producto ' + linea + ' («' + v + '») no está en el maestro de productos. Elígelo de la lista; si es un producto nuevo, pide que lo creen en Productos.'
-    : '⚠️ Falta el producto ' + linea + ': elígelo de la lista.';
+  var fv = v ? _prodFueraBuscar(v) : null;
+  var msg = !v
+    ? '⚠️ Falta el producto ' + linea + ': elígelo de la lista.'
+    : fv
+      ? '⚠️ El producto ' + linea + ' («' + v + '») no está en el maestro de productos, pero tiene existencia (' + _prodExistTxt(fv) +
+        '): usa «➕ Incluir en el maestro» junto al campo, o elige otro de la lista.'
+      : '⚠️ El producto ' + linea + ' («' + v + '») no está en el maestro de productos' + (_prodFueraOk ? ' y no tiene existencia' : '') +
+        '. Elígelo de la lista; si es un producto nuevo, pide que lo creen en Productos.';
   showToast(msg + (malos.length > 1 ? ' Hay ' + malos.length + ' productos por corregir.' : '') + ' No se guardó nada.', '#e74c3c', 9000);
   try { inp.focus(); if (inp.select) inp.select(); } catch (e) {}
   return false;
@@ -5215,10 +5344,7 @@ function renderEditLines() {
       if (lockEntregado) return;
       edProdACs.push(initAutocomplete(input, {
         items: function() { return _prodItemsAC(emp); },
-        display: function(p) {
-          return '<strong>' + escHtml(p.producto) + '</strong>' +
-                 (p.presentacion ? ' <span class="ac-sub">— ' + escHtml(p.presentacion) + '</span>' : '');
-        },
+        display: _prodDisplayAC,
         match: function(p, val) {
           return ((p.producto||'') + ' ' + (p.presentacion||'')).toLowerCase().indexOf(val) >= 0;
         },
@@ -6007,12 +6133,15 @@ function initAutocomplete(input, opts) {
     dd.style.display = 'block';
   }
 
+  input._acOnSelect = opts.onSelect;   // lo usa «➕ Incluir en el maestro» (_prodIncluir)
   function pick(i) {
-    if (items[i]) {
-      opts.onSelect(items[i]);
-      dd.style.display = 'none'; selIdx = -1;
-      if (_esCampoProd(input)) _prodMaestroRevisar(input, true);   // quita el rojo al elegir de la lista
-    }
+    var it = items[i];
+    if (!it) return;
+    dd.style.display = 'none'; selIdx = -1;
+    // Producto con existencia que no está en el maestro (solo rol comercial): pregunta si se incluye.
+    if (it._fuera) { _prodIncluir(input, it._fuera, opts.onSelect); return; }
+    opts.onSelect(it);
+    if (_esCampoProd(input)) _prodMaestroRevisar(input, true);   // quita el rojo al elegir de la lista
   }
 
   function hl() {
@@ -6094,10 +6223,7 @@ function setupProductoAutocomplete() {
   [].slice.call(document.querySelectorAll('.nv-prod')).forEach(function(input, i) {
     productoACs.push(initAutocomplete(input, {
       items: function() { return _prodItemsAC(document.getElementById('nv-empresa').value); },
-      display: function(p) {
-        return '<strong>' + escHtml(p.producto) + '</strong>' +
-               (p.presentacion ? ' <span class="ac-sub">— ' + escHtml(p.presentacion) + '</span>' : '');
-      },
+      display: _prodDisplayAC,
       match: function(p, val) {
         return ((p.producto||'') + ' ' + (p.presentacion||'')).toLowerCase().indexOf(val) >= 0;
       },
