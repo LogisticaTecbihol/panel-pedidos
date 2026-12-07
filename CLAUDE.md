@@ -526,6 +526,53 @@ En `Pedidos` solo había 3 líneas con decimales, las tres por este mismo error:
 
   También se probó escribiendo con el teclado real: «102.905» y «1.234.567». **No se probó con un usuario real.**
 
+## Pedidos: el rol comercial solo usa productos del maestro
+
+Pedido 2026-12-07. Un usuario con rol `comercial` solo puede guardar nombres de producto que existan en `maestro_productos`; no puede escribir otro nombre.
+**Estado (2026-12-07): migración remota `producto_maestro_comercial` APLICADA en producción** (con `apply_migration`, el mismo SQL del repo; verificada: los dos triggers activos, la función no es ejecutable por `anon` ni `authenticated`). El código de pantalla se subió a `main` el 2026-12-07 y lo publica GitHub Pages (`pedidos.js?v=20261207a`). Con una copia anterior de la página el comercial puede escribir libre, pero la base rechaza al guardar un nombre fuera del maestro con el mensaje del trigger.
+
+Decisiones del usuario:
+- **Solo el rol comercial.** Los demás roles siguen escribiendo libre, y el panel agrega el nombre nuevo al maestro, como siempre.
+- **Dónde aplica**: Nuevo Pedido / Nuevo Traslado, las líneas de un pedido («Agregar línea», «Editar», el nombre en el detalle de la orden) y Cotizaciones. «Subir pedido desde Excel» (solo admin) queda fuera.
+- **Candado en pantalla y en la base.**
+
+Reglas:
+- **Comparación**: sin tildes, sin mayúsculas y sin espacios de más (`_normTxt` en JS; en SQL, la misma expresión de `Producto_Clave`). Si coincide, el campo toma la grafía exacta del maestro.
+- **Solo se revisa lo nuevo o lo cambiado.** Una línea ya guardada cuyo nombre no cambia pasa aunque no esté en el maestro. En pantalla lo marca el atributo `data-prod-orig` de `.md-prod` / `.ed-prod`; en la base, un UPDATE con el mismo nombre normalizado. Hay 44 líneas así (41 cerradas, 1 abierta, 1 alistada, 1 anulada) y se siguen editando en lo demás (cantidad, entregas, estado). De las 643 líneas que crearon comerciales desde septiembre, ninguna estaba fuera del maestro.
+- **Un producto vacío se rechaza.**
+
+**Pantalla** (`js/pedidos.js`, bloque «Rol comercial: el producto debe salir del maestro», junto a `updateDetailLine`):
+- Campos: `.nv-prod` (también en modo cotización), `#nl-producto`, `.ed-prod` y `.md-prod`.
+- Al salir del campo se corrige la grafía o se pinta en rojo con un aviso debajo (`.prod-error` / `.prod-aviso`; estilos en el `<style>` de `pedidos.html`).
+- Al guardar, `_prodMaestroValidarAntesDeGuardar` frena con un toast que nombra la línea, deja el foco en la primera mala y no gasta consecutivo ni escribe nada. Está en `guardarNuevoPedido` (antes de delegar en la cotización), `agregarNuevaLinea`, `saveEdit`, `_guardarYEnviarCore` y `guardarTodo`.
+- Si el maestro no carga, no guarda y lo dice («No se pudo cargar el maestro…»); al volver la red lo lee al guardar.
+- Solo para el comercial: buscador en el nombre del detalle (`.md-prod`, `_mdProdACs`) y placeholder «Escribe y elige de la lista».
+
+**⚠ `productosCache` NO es solo el maestro.** `_mergePreciosEmbedded` le suma los nombres de las listas de precios incluidas en `pedidos.js` (`_PRECIOS_*_RAW`), con `empresa` lleno.
+- Al 2026-12-07, 14 de esos 314 nombres no están en el maestro: CALIMAN X BIDON 20 LITROS, ACTIV CEL X 250 ML, ACTIV K 50 X LITRO, GROW-GREEN SP X 250 ML / X 500 ML / X CANECA 200 LITROS / X 60 LTS, GREEN CA-L X 60 LITROS, GREEN K X 60 LITROS, GROW GREEN 50DBF X 250 ML / X BIDON 20 LITROS / X GALON / X LITRO, MIMOX ZN.
+- Para el comercial la pantalla usa solo las filas del maestro (`_prodMaestroItems`: sin `empresa`, o marcadas `_maestro` por `agregarProductosNuevosAlMaestro`; `_prodItemsAC` alimenta los cuatro buscadores). Por eso esos 14 no le salen ni le pasan.
+- Si son productos reales, hay que crearlos en Productos. Los demás roles los siguen viendo como antes.
+
+**Base** (`supabase/migrations/producto_maestro_comercial.sql` + `_rollback.sql`):
+- Función `fn_producto_en_maestro_comercial` (SECURITY INVOKER, no ejecutable por clientes) y triggers `trg_pedidos_producto_maestro` y `trg_cotizacion_lineas_producto_maestro` (BEFORE INSERT OR UPDATE OF "Producto").
+- Solo actúa si `get_user_role() = 'comercial'`. El SQL directo sin sesión pasa.
+- `CotizacionLineas` se reemplaza completa en cada edición, así que ahí toda línea se valida al guardar. La única cotización que hay (18 líneas) está toda en el maestro.
+- Es independiente del código: puede aplicarse antes o después de publicarlo.
+
+**Fuera de alcance**: la importación desde Excel, los demás módulos (Muestras, Órdenes, Devoluciones…) y la presentación.
+
+**Probado**:
+- La migración en una transacción revertida contra producción, con un comercial y un editor reales simulados (16 casos): mismo producto, inventado, grafía distinta, línea nueva, vacío, línea vieja fuera del maestro sin cambio y renombrada, INSERT directo, editor libre, cotización, sin sesión. Al terminar no quedó nada.
+- Un arnés de navegador sobre la página real `pedidos.html` y los `shared.js` / `pedidos.js` / `cotizaciones.js` reales, con Supabase simulado. Cubre:
+  - Nuevo Pedido, «Agregar línea», «Editar», el detalle y la cotización: rojo, grafía, bloqueo al guardar y guardado válido.
+  - Línea vieja sin cambio y nombres de las listas incluidas fuera del maestro.
+  - Maestro que no carga y luego sí.
+  - El rol editor sin cambios: escribe libre y el nombre se agrega al maestro.
+
+- Ya aplicada, una transacción revertida en producción con un comercial y un editor reales simulados, sobre una línea abierta del comercial (8 casos): otra columna sin tocar el producto, nombre inventado, misma clave con otra grafía, otro producto del maestro, vacío, «CALIMAN X BIDON 20 LITROS» (de las listas incluidas), editor con nombre libre, sin sesión. Todo según lo esperado; la línea quedó intacta.
+
+**No se probó** con usuarios reales desde el navegador.
+
 ## Cotizaciones (`pedidos.html` → pestaña «Cotizaciones»)
 
 Propuesta de precios para un cliente **o prospecto**. Si el cliente la acepta, se ajusta si hace falta y se convierte en pedido. Vive dentro de Pedidos (botón «📝 Nueva Cotización» junto a

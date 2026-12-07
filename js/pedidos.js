@@ -2447,7 +2447,7 @@ async function openDetail(idx) {
       var lineAnuladaBadge = lineAnulMotivos.length ? ' <span class="badge" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca" title="' + escHtml('Anulada: ' + lineAnulMotivos.join(' y ')) + '">⛔ Anulada</span>' : '';
       return '<tr>' +
         '<td style="color:#a0aec0;font-size:0.74rem">' + (i+1) + '</td>' +
-        '<td class="sticky-prod"><input class="ef md-prod" data-i="' + i + '" type="text" value="' + prodEsc + '" style="min-width:260px;font-weight:700' + lockStyle + '"' + lockAttr + '></td>' +
+        '<td class="sticky-prod"><input class="ef md-prod" data-i="' + i + '" data-prod-orig="' + escHtml(prodNombre) + '" type="text" value="' + prodEsc + '" style="min-width:260px;font-weight:700' + lockStyle + '"' + lockAttr + '></td>' +
         '<td><input class="ef md-pres" data-i="' + i + '" type="text" value="' + presEsc + '" style="width:90px' + lockStyle + '"' + lockAttr + '></td>' +
         '<td style="text-align:center">' + (esBonif ? '<span style="background:#d5f5e3;color:#1e8449;padding:2px 8px;border-radius:10px;font-size:0.75rem;font-weight:700">Sí</span>' : '<span style="color:#718096;font-size:0.75rem">No</span>') + '</td>' +
         '<td><input class="ef md-cant" data-i="' + i + '" type="number" min="0" value="' + pedida + '" style="width:70px;text-align:right' + (lockEntregado || lockCant ? ';background:#f7fafc;opacity:0.7' : '') + '"' + (lockEntregado || lockCant ? ' disabled' : '') + (lockEntregado || lockCant ? '' : ' oninput="updateDetailLine(' + i + ')"') + '></td>' +
@@ -2471,17 +2471,33 @@ async function openDetail(idx) {
     _vuniMarcarTodos('.md-vuni');   // una línea ya guardada con decimales sale en rojo al abrir
   }
 
+  // Rol comercial: el nombre del producto en el detalle solo sale del maestro, así que lleva buscador.
+  _mdProdACs.forEach(function(ac) { ac.destroy(); });
+  _mdProdACs = [];
+  if (_prodMaestroAplica()) {
+    [].slice.call(document.querySelectorAll('.md-prod')).forEach(function(input) {
+      if (input.disabled) return;
+      _mdProdACs.push(initAutocomplete(input, {
+        items: function() { return _prodItemsAC(c.Nombre_Empresa); },
+        display: function(p) {
+          return '<strong>' + escHtml(p.producto) + '</strong>' +
+                 (p.presentacion ? ' <span class="ac-sub">— ' + escHtml(p.presentacion) + '</span>' : '');
+        },
+        match: function(p, val) {
+          return ((p.producto||'') + ' ' + (p.presentacion||'')).toLowerCase().indexOf(val) >= 0;
+        },
+        onSelect: function(p) { input.value = p.producto || ''; }
+      }));
+    });
+  }
+
   resetNewLineForm();
   if (nlProdAC) { nlProdAC.destroy(); nlProdAC = null; }
   var nlProd = document.getElementById('nl-producto');
+  nlProd.placeholder = _prodMaestroAplica() ? 'Escribe y elige de la lista' : 'Nombre del producto';
   if (productosCache) {
     nlProdAC = initAutocomplete(nlProd, {
-      items: function() {
-        var emp = c.Nombre_Empresa;
-        var prods = productosCache || [];
-        if (emp) prods = prods.filter(function(p) { return !p.empresa || p.empresa === emp; });
-        return prods;
-      },
+      items: function() { return _prodItemsAC(c.Nombre_Empresa); },
       display: function(p) {
         return '<strong>' + escHtml(p.producto) + '</strong>' +
                (p.presentacion ? ' <span class="ac-sub">— ' + escHtml(p.presentacion) + '</span>' : '');
@@ -2552,6 +2568,8 @@ function closeModal() {
   document.getElementById('overlay').classList.remove('show');
   activeIdx = null;
   if (nlProdAC) { nlProdAC.destroy(); nlProdAC = null; }
+  _mdProdACs.forEach(function(ac) { ac.destroy(); });
+  _mdProdACs = [];
   destroyGeoAC('md');
   if (typeof closeRemPicker === 'function') closeRemPicker();
   if (typeof closeFmtPickers === 'function') closeFmtPickers();
@@ -2628,6 +2646,139 @@ function _vuniValidarAntesDeGuardar(selector) {
   return false;
 }
 document.addEventListener('input', function(e) { if (_esCampoVuni(e.target)) _vuniMarcar(e.target); });
+
+// ── Rol comercial: el producto debe salir del maestro de productos (pedido 2026-12-07) ──
+// Un usuario con rol «comercial» solo puede usar nombres de maestro_productos en Nuevo Pedido / Traslado /
+// Cotización (.nv-prod), «Agregar línea de producto» (#nl-producto), «Editar» (.ed-prod) y el nombre del
+// producto en el detalle de la orden (.md-prod). Los demás roles siguen escribiendo libre, como siempre.
+// Se compara sin tildes, mayúsculas ni espacios de más (_normTxt) y, si coincide, el campo toma el nombre
+// exacto del maestro. Una línea ya guardada cuyo nombre no cambió (atributo data-prod-orig) no se revisa
+// aunque no esté en el maestro: solo frena lo que se escribe o se cambia ahora. Candado en la base con las
+// mismas reglas: supabase/migrations/producto_maestro_comercial.sql (Pedidos y CotizacionLineas).
+var _PROD_MAESTRO_MSG = 'No está en el maestro de productos: elígelo de la lista.';
+function _prodMaestroAplica() {
+  return !!(typeof AUTH !== 'undefined' && AUTH.isComercial && AUTH.isComercial());
+}
+function _esCampoProd(el) {
+  return !!(el && el.classList && (el.id === 'nl-producto' ||
+    el.classList.contains('nv-prod') || el.classList.contains('ed-prod') || el.classList.contains('md-prod')));
+}
+// OJO: productosCache NO es solo el maestro. _mergePreciosEmbedded le suma los nombres de las listas de precios
+// incluidas en este archivo (_PRECIOS_*_RAW), con `empresa` lleno; al 2026-12-07 14 de ellos no están en
+// maestro_productos (p. ej. «CALIMAN X BIDON 20 LITROS»). Del maestro son las filas sin empresa (así las da
+// getMaestroProductos) o las marcadas _maestro (agregarProductosNuevosAlMaestro, ya insertadas en la tabla).
+var _prodMaestroLista = null;   // maestro leído aparte cuando productosCache no lo trae (falló la carga inicial)
+function _prodEsMaestro(p) { return !!p && (!p.empresa || !!p._maestro); }
+function _prodMaestroItems() {
+  var desdeCache = (productosCache || []).filter(_prodEsMaestro);
+  return desdeCache.length ? desdeCache : (_prodMaestroLista || []);
+}
+// Sugerencias del buscador de producto: para el comercial, solo el maestro; para los demás, como siempre.
+function _prodItemsAC(emp) {
+  if (_prodMaestroAplica()) return _prodMaestroItems();
+  var prods = productosCache || [];
+  if (emp) prods = prods.filter(function(p) { return !p.empresa || p.empresa === emp; });
+  return prods;
+}
+var _prodMaestroIdx = null, _prodMaestroIdxSrc = null, _prodMaestroIdxLen = -1, _prodMaestroIdxExtra = null;
+// Nombre exacto del maestro que corresponde a `nombre`, o null si no está.
+function _prodMaestroCanonico(nombre) {
+  var k = _normTxt(nombre);
+  if (!k) return null;
+  var lenCache = productosCache ? productosCache.length : -1;
+  if (!_prodMaestroIdx || _prodMaestroIdxSrc !== productosCache || _prodMaestroIdxLen !== lenCache ||
+      _prodMaestroIdxExtra !== _prodMaestroLista) {
+    _prodMaestroIdx = {};
+    _prodMaestroItems().forEach(function(p) {
+      var pk = _normTxt(p.producto);
+      if (pk && !_prodMaestroIdx[pk]) _prodMaestroIdx[pk] = p.producto;
+    });
+    _prodMaestroIdxSrc = productosCache;
+    _prodMaestroIdxLen = lenCache;
+    _prodMaestroIdxExtra = _prodMaestroLista;
+  }
+  return _prodMaestroIdx[k] || null;
+}
+// Carga el maestro si aún no está (o si la carga anterior falló). true si hay maestro para comparar.
+async function _prodMaestroCargar() {
+  if (_prodMaestroItems().length) return true;
+  try {
+    var r = await apiGet('getMaestroProductos');
+    if (r && r.ok && r.productos && r.productos.length) _prodMaestroLista = r.productos;
+  } catch (e) { /* se informa abajo */ }
+  return _prodMaestroItems().length > 0;
+}
+// Mapa __row → nombre guardado, para el atributo data-prod-orig de las líneas existentes.
+function _prodOrigPorRow(c) {
+  var m = {};
+  (c ? getLinesFor(c) : []).forEach(function(l) { if (l.__row) m[l.__row] = l.Producto || ''; });
+  return m;
+}
+// Hay que revisarlo: rol comercial, campo habilitado y línea nueva o nombre cambiado.
+function _prodMaestroRevisable(inp) {
+  if (!_prodMaestroAplica() || !inp || inp.disabled) return false;
+  var orig = inp.getAttribute('data-prod-orig');
+  return orig === null || _normTxt(inp.value) !== _normTxt(orig);
+}
+function _prodMaestroPintar(inp, msg) {
+  if (!inp || !inp.parentNode) return;
+  inp.classList.toggle('prod-error', !!msg);
+  var av = inp.parentNode.querySelector('.prod-aviso');
+  if (msg) {
+    if (!av) { av = document.createElement('div'); av.className = 'prod-aviso'; inp.parentNode.appendChild(av); }
+    av.textContent = msg;
+  } else if (av) {
+    av.parentNode.removeChild(av);
+  }
+}
+// Revisa un campo: si el nombre está en el maestro lo deja con la grafía exacta; si no, lo marca en rojo.
+// `vacioOk`: un campo vacío no se marca. Devuelve el problema ('' si está bien o no aplica).
+function _prodMaestroRevisar(inp, vacioOk) {
+  if (!_prodMaestroRevisable(inp)) { _prodMaestroPintar(inp, ''); return ''; }
+  var v = inp.value.trim();
+  if (!v) {
+    var mv = vacioOk ? '' : 'Falta el producto: elígelo de la lista.';
+    _prodMaestroPintar(inp, mv);
+    return mv;
+  }
+  if (!_prodMaestroItems().length) return '';   // sin maestro no se marca; al guardar se reintenta
+  var canon = _prodMaestroCanonico(v);
+  if (canon) {
+    if (inp.value !== canon) inp.value = canon;
+    _prodMaestroPintar(inp, '');
+    return '';
+  }
+  _prodMaestroPintar(inp, _PROD_MAESTRO_MSG);
+  return _PROD_MAESTRO_MSG;
+}
+// Antes de guardar: revisa los campos del selector; si alguno no está en el maestro avisa, lleva el foco al
+// primero y devuelve false (no se guarda nada). Para cualquier rol que no sea comercial devuelve true.
+async function _prodMaestroValidarAntesDeGuardar(selector, vacioOk) {
+  if (!_prodMaestroAplica()) return true;
+  var campos = [].slice.call(document.querySelectorAll(selector)).filter(_prodMaestroRevisable);
+  if (!campos.length) return true;
+  if (!(await _prodMaestroCargar())) {
+    showToast('⚠️ No se pudo cargar el maestro de productos para revisar los productos. Revisa la conexión e intenta de nuevo. No se guardó nada.', '#e74c3c', 9000);
+    return false;
+  }
+  var malos = campos.filter(function(inp) { return !!_prodMaestroRevisar(inp, vacioOk); });
+  if (!malos.length) return true;
+  var inp = malos[0];
+  var v = inp.value.trim();
+  var linea = inp.dataset && inp.dataset.i !== undefined ? 'de la línea ' + (Number(inp.dataset.i) + 1) : 'que vas a agregar';
+  var msg = v
+    ? '⚠️ El producto ' + linea + ' («' + v + '») no está en el maestro de productos. Elígelo de la lista; si es un producto nuevo, pide que lo creen en Productos.'
+    : '⚠️ Falta el producto ' + linea + ': elígelo de la lista.';
+  showToast(msg + (malos.length > 1 ? ' Hay ' + malos.length + ' productos por corregir.' : '') + ' No se guardó nada.', '#e74c3c', 9000);
+  try { inp.focus(); if (inp.select) inp.select(); } catch (e) {}
+  return false;
+}
+// Al salir del campo se revisa (y se corrige la grafía); al escribir, el rojo se quita apenas coincide.
+document.addEventListener('focusout', function(e) { if (_esCampoProd(e.target)) _prodMaestroRevisar(e.target, true); });
+document.addEventListener('input', function(e) {
+  var t = e.target;
+  if (_esCampoProd(t) && t.classList.contains('prod-error') && _prodMaestroCanonico(t.value)) _prodMaestroPintar(t, '');
+});
 
 function updateDetailLine(i) {
   var dl = detailWorkingLines[i];
@@ -3871,6 +4022,8 @@ async function guardarYEnviar() {
 async function _guardarYEnviarCore(c) {
   // Antes de preguntar por el envío a contabilidad: un valor unitario con decimales no se guarda.
   if (!_vuniValidarAntesDeGuardar('.md-vuni')) return;
+  // Rol comercial: un nombre de producto cambiado tiene que estar en el maestro.
+  if (!(await _prodMaestroValidarAntesDeGuardar('.md-prod', false))) return;
   // Solo se envía el paquete a contabilidad cuando este guardado emite
   // una remisión al cliente, es decir cuando hay entregas directas
   // pendientes (asignaciones desde la misma empresa del pedido). Si solo
@@ -4183,6 +4336,7 @@ async function guardarTodo() {
   if (activeIdx === null) return;
   var c = consecs[activeIdx];
   if (!_vuniValidarAntesDeGuardar('.md-vuni')) return;
+  if (!(await _prodMaestroValidarAntesDeGuardar('.md-prod', false))) return;
 
   // Antes de generar la remisión consecutiva más abajo: si cancela, no se "quema".
   if (!_avisarCompromisoMismoDia(
@@ -4846,6 +5000,7 @@ function resetNewLineForm() {
 async function agregarNuevaLinea() {
   if (activeIdx === null) return;
   if (!_vuniValidarAntesDeGuardar('#nl-vunitario')) return;
+  if (!(await _prodMaestroValidarAntesDeGuardar('#nl-producto', true))) return;
   var producto = document.getElementById('nl-producto').value.trim();
   var presentacion = document.getElementById('nl-presentacion').value.trim();
   var cantidad = Number(document.getElementById('nl-cantidad').value) || 0;
@@ -5008,7 +5163,10 @@ document.getElementById('edit-overlay').addEventListener('click', function(e) { 
 function renderEditLines() {
   var tbody = document.getElementById('ed-lines');
   var _edPedidoAnulado = derivedEstado2(editWorkingLines) === 'Anulado';
+  // Nombre guardado de cada línea existente (rol comercial: una línea cuyo nombre no cambió no se revisa).
+  var _edProdOrig = _prodOrigPorRow(editIdx !== null ? consecs[editIdx] : null);
   tbody.innerHTML = editWorkingLines.map(function(l, i) {
+    var _origAttr = (l.__row && _edProdOrig[l.__row] !== undefined) ? ' data-prod-orig="' + escHtml(_edProdOrig[l.__row]) + '"' : '';
     var locked = (Number(l.Cant_Entregada)||0) > 0;
     var lockEntregado = norm(l.Estado_Entrega || '') === 'entregado' && !AUTH.isAdmin();
     var lockCant = !AUTH.hasModule('pedidos_editar_cantidad');
@@ -5031,7 +5189,7 @@ function renderEditLines() {
     var edAnuladaTag = edAnulMotivos.length ? '<div style="font-size:0.66rem;color:#b91c1c;font-weight:700;margin-top:2px;white-space:nowrap" title="' + escHtml(edAnulMotivos.join(' y ')) + '">⛔ Anulada</div>' : '';
     return '<tr>' +
       '<td style="color:#a0aec0;font-size:0.74rem">' + (i+1) + '</td>' +
-      '<td><input class="ef ed-prod" data-i="' + i + '" type="text" value="' + prod + '" style="min-width:260px' + (locked || lockEntregado ? ';background:#f7fafc' : '') + (lockEntregado ? ';opacity:0.7' : '') + '"' + disAttr + '></td>' +
+      '<td><input class="ef ed-prod" data-i="' + i + '"' + _origAttr + ' type="text" value="' + prod + '" style="min-width:260px' + (locked || lockEntregado ? ';background:#f7fafc' : '') + (lockEntregado ? ';opacity:0.7' : '') + '"' + disAttr + '></td>' +
       '<td><input class="ef ed-pres" data-i="' + i + '" type="text" value="' + pres + '" style="' + (locked || lockEntregado ? 'background:#f7fafc' : '') + (lockEntregado ? ';opacity:0.7' : '') + '"' + disAttr + '></td>' +
       '<td style="text-align:center"><input type="checkbox" class="ed-bonif" data-i="' + i + '"' + (esBonif ? ' checked' : '') + ' style="width:16px;height:16px;cursor:pointer"' + disAttr + '></td>' +
       '<td><input class="ef ed-cant" data-i="' + i + '" type="number" min="0" value="' + (l.Cantidad||0) + '" style="width:80px;text-align:right' + cantDisBg + '"' + cantDisAttr + (lockEntregado || lockCant ? '' : ' oninput="updateLineTotal(' + i + ')"') + '></td>' +
@@ -5056,11 +5214,7 @@ function renderEditLines() {
       var lockEntregado = editWorkingLines[i] && norm(editWorkingLines[i].Estado_Entrega || '') === 'entregado' && !AUTH.isAdmin();
       if (lockEntregado) return;
       edProdACs.push(initAutocomplete(input, {
-        items: function() {
-          var prods = productosCache || [];
-          if (emp) prods = prods.filter(function(p) { return !p.empresa || p.empresa === emp; });
-          return prods;
-        },
+        items: function() { return _prodItemsAC(emp); },
         display: function(p) {
           return '<strong>' + escHtml(p.producto) + '</strong>' +
                  (p.presentacion ? ' <span class="ac-sub">— ' + escHtml(p.presentacion) + '</span>' : '');
@@ -5136,6 +5290,7 @@ function removeEditLine(i) {
 async function saveEdit() {
   if (editIdx === null) return;
   if (!_vuniValidarAntesDeGuardar('.ed-vuni')) return;
+  if (!(await _prodMaestroValidarAntesDeGuardar('.ed-prod', false))) return;
 
   if (!_avisarCompromisoMismoDia(
         document.getElementById('ed-fecha').value,
@@ -5278,7 +5433,7 @@ async function agregarProductosNuevosAlMaestro(productos, empresa) {
   try {
     var res = await apiPost({ action: 'addMaestroProductos', items: nuevos });
     if (res.ok && res.added) {
-      nuevos.forEach(function(n) { productosCache.push(n); });
+      nuevos.forEach(function(n) { n._maestro = true; productosCache.push(n); });   // ya están en maestro_productos
       showToast(res.added + ' producto(s) nuevo(s) agregado(s) al maestro', '#2E86C1');
     }
   } catch(e) {}
@@ -5752,6 +5907,7 @@ var nitAC = null;
 var nlProdAC = null;
 var productoACs = [];
 var edProdACs = [];
+var _mdProdACs = [];   // buscador del nombre del producto en el detalle (solo rol comercial)
 var geoACs = { nv: null, md: null, ed: null };
 
 function _extraerPresentacion(nombre) {
@@ -5851,7 +6007,13 @@ function initAutocomplete(input, opts) {
     dd.style.display = 'block';
   }
 
-  function pick(i) { if (items[i]) { opts.onSelect(items[i]); dd.style.display = 'none'; selIdx = -1; } }
+  function pick(i) {
+    if (items[i]) {
+      opts.onSelect(items[i]);
+      dd.style.display = 'none'; selIdx = -1;
+      if (_esCampoProd(input)) _prodMaestroRevisar(input, true);   // quita el rojo al elegir de la lista
+    }
+  }
 
   function hl() {
     [].slice.call(dd.children).forEach(function(el, j) { el.className = 'ac-item' + (j === selIdx ? ' active' : ''); });
@@ -5931,12 +6093,7 @@ function setupProductoAutocomplete() {
   if (!productosCache) return;
   [].slice.call(document.querySelectorAll('.nv-prod')).forEach(function(input, i) {
     productoACs.push(initAutocomplete(input, {
-      items: function() {
-        var emp = document.getElementById('nv-empresa').value;
-        var prods = productosCache || [];
-        if (emp) prods = prods.filter(function(p) { return !p.empresa || p.empresa === emp; });
-        return prods;
-      },
+      items: function() { return _prodItemsAC(document.getElementById('nv-empresa').value); },
       display: function(p) {
         return '<strong>' + escHtml(p.producto) + '</strong>' +
                (p.presentacion ? ' <span class="ac-sub">— ' + escHtml(p.presentacion) + '</span>' : '');
@@ -6578,7 +6735,7 @@ function renderNuevoLines() {
     var pres = (p.presentacion||'').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
     return '<tr>' +
       '<td style="color:#a0aec0;font-size:0.74rem">' + (i+1) + '</td>' +
-      '<td><input class="ef nv-prod" data-i="' + i + '" type="text" value="' + prod + '" placeholder="Nombre del producto" style="min-width:260px"></td>' +
+      '<td><input class="ef nv-prod" data-i="' + i + '" type="text" value="' + prod + '" placeholder="' + (_prodMaestroAplica() ? 'Escribe y elige de la lista' : 'Nombre del producto') + '" style="min-width:260px"></td>' +
       '<td><input class="ef nv-pres" data-i="' + i + '" type="text" value="' + pres + '" placeholder="Ej: 1L, 20KG" style="width:100px"></td>' +
       '<td><input class="ef nv-cant" data-i="' + i + '" type="number" min="0" value="' + (p.cantidad||'') + '" placeholder="0" style="width:80px;text-align:right" oninput="updateNuevoLine(' + i + ')"></td>' +
       '<td><input class="ef nv-vuni" data-i="' + i + '" type="number" min="0" value="' + (p.valor_unitario||'') + '" placeholder="0" style="width:100px;text-align:right" oninput="updateNuevoLine(' + i + ')"></td>' +
@@ -6670,6 +6827,8 @@ function _avisarCompromisoMismoDia(fecha, compromiso, original) {
 async function guardarNuevoPedido() {
   // Vale para pedido, traslado y cotización (mismo formulario): un valor unitario con decimales no se guarda.
   if (!_vuniValidarAntesDeGuardar('.nv-vuni')) return;
+  // Rol comercial (pedido, traslado y cotización): cada producto tiene que estar en el maestro.
+  if (!(await _prodMaestroValidarAntesDeGuardar('.nv-prod', true))) return;
   // «Modo cotización»: el mismo botón guarda una cotización (js/cotizaciones.js), no un pedido.
   if (_nvEsCotizacion) return guardarCotizacion();
   syncNuevoFromDOM();
