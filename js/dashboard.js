@@ -487,6 +487,7 @@ async function loadDashboard() {
     _allOrdersCache.emp = undefined; // idem con los nuevos pedidos
     dLegInvalidar();                 // el informe de Legalización se vuelve a pedir al abrirlo / repintarlo
     if (typeof dRentInvalidar === 'function') dRentInvalidar();   // idem Rentabilidad IASO (js/rentabilidad.js)
+    if (typeof dVpInvalidar === 'function') dVpInvalidar();       // idem Indicadores PARCELAR (js/ventas-parcelar.js)
     dLoadedAt = new Date();
 
     // Snapshot de existencias: ya viene en vuelo desde arriba (null si falló).
@@ -501,6 +502,7 @@ async function loadDashboard() {
     populateMpProductoSelect();
     dLegAplicarPermiso();
     if (typeof dRentAplicarPermiso === 'function') dRentAplicarPermiso();
+    if (typeof dVpAplicarPermiso === 'function') dVpAplicarPermiso();
     buildDashboard();
 
     setSyncStatus('ok', 'Conectado a la nube. Ultima actualizacion: ' + dLoadedAt.toLocaleTimeString('es-CO'));
@@ -693,6 +695,7 @@ function buildDashboard() {
   if (dActiveTab === 'movimientos') buildMovimientosEmpresa();
   if (dActiveTab === 'legalizacion') buildLegalizacionDash();
   if (dActiveTab === 'rentabilidad' && typeof buildRentabilidadDash === 'function') buildRentabilidadDash();
+  if (dActiveTab === 'parcelar' && typeof buildVentasParcelarDash === 'function') buildVentasParcelarDash();
 }
 
 // ── Existencias (snapshot Kardex) ──
@@ -2618,10 +2621,10 @@ function buildClientesNuevos(fEmp, fDesde, fHasta) {
 }
 
 // ══════════════════════════════════════════════════════════════
-// Pestañas (Resumen general · Movimientos por empresa · Legalización de gastos · Rentabilidad IASO)
+// Pestañas (Resumen general · Movimientos por empresa · Legalización de gastos · Rentabilidad IASO · Indicadores PARCELAR)
 // ══════════════════════════════════════════════════════════════
 var dActiveTab = 'resumen';
-var D_TABS = ['resumen', 'movimientos', 'legalizacion', 'rentabilidad'];
+var D_TABS = ['resumen', 'movimientos', 'legalizacion', 'rentabilidad', 'parcelar'];
 
 function switchDashTab(tab) {
   if (D_TABS.indexOf(tab) < 0) tab = 'resumen';
@@ -2636,6 +2639,11 @@ function switchDashTab(tab) {
     showToast('No tienes permiso para ver la rentabilidad', '#e74c3c');
     return;
   }
+  // Indicadores PARCELAR (js/ventas-parcelar.js): administrador o permiso «dashboard_ventas_parcelar» (solo ver; la tabla lo exige por RLS).
+  if (tab === 'parcelar' && !(typeof dVpPermiso === 'function' && dVpPermiso())) {
+    showToast('No tienes permiso para ver los indicadores de PARCELAR', '#e74c3c');
+    return;
+  }
   dActiveTab = tab;
   D_TABS.forEach(function(t) {
     document.getElementById('panel-' + t).style.display = (t === tab) ? 'block' : 'none';
@@ -2647,12 +2655,17 @@ function switchDashTab(tab) {
   // Rentabilidad es solo de IASO (por ahora): tampoco usa el filtro de empresa; Desde / Hasta
   // se aplican a la fecha de cada REMISIÓN.
   document.getElementById('df-emp-fg').style.display = (tab === 'movimientos' || tab === 'rentabilidad') ? 'none' : '';
+  // Indicadores PARCELAR sale de otra fuente (el informe de ventas cargado) y trae sus propios filtros: se oculta la barra general.
+  var dfBar = document.getElementById('dash-filters');
+  if (dfBar) dfBar.style.display = tab === 'parcelar' ? 'none' : '';
   if (tab === 'movimientos') {
     buildMovimientosEmpresa();
   } else if (tab === 'legalizacion') {
     buildLegalizacionDash();
   } else if (tab === 'rentabilidad') {
     buildRentabilidadDash();
+  } else if (tab === 'parcelar') {
+    buildVentasParcelarDash();
   } else {
     // Los gráficos reconstruidos mientras el panel estaba oculto midieron 0 px.
     Object.keys(_dashCharts).forEach(function(id) { try { _dashCharts[id].resize(); } catch (e) {} });

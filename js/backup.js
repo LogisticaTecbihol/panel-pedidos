@@ -45,6 +45,8 @@ var BACKUP_TABLES = [
   { name: 'CotizacionLineas',  label: 'Cotización Líneas' },
   { name: 'CostosProducto',    label: 'Costos de producto (Rentabilidad)' },
   { name: 'ClasificacionProducto', label: 'Clasificación de productos (Rentabilidad)' },
+  { name: 'VentasParcelarCargas', label: 'Ventas PARCELAR: cargas (Indicadores)' },
+  { name: 'VentasParcelar', label: 'Ventas PARCELAR: líneas (Indicadores)' },
   { name: 'VehiculosVencimientos', label: 'Vencimientos de vehículos' },
   { name: 'VehiculosVencimientosDocs', label: 'Vencimientos de vehículos: documentos' },
   { name: 'VehiculosVencimientosAvisos', label: 'Vencimientos de vehículos: avisos' },

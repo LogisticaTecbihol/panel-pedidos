@@ -228,6 +228,64 @@
   .rent-grupo-fila:hover { background: #f1f7fc; }
   .rent-grupo-fila.activa { background: #ebf8ff; }
   .rent-total td { border-top: 2px solid #cbd5e0; font-weight: 700; background: #f7fafc; }
+  /* ── INDICADORES PARCELAR ── */
+  #panel-parcelar .mov-toolbar { flex-wrap: nowrap; }
+  #vp-chip { flex: 1 1 auto; min-width: 0; }
+  .vp-toolbar-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; flex-shrink: 0; }
+  .btn-vp-cargar { background: #1a5276; color: white; border: none; padding: 7px 16px; border-radius: 6px; cursor: pointer; font-size: 0.82rem; font-weight: 600; font-family: inherit; }
+  .btn-vp-cargar:hover { background: #154360; }
+  .vp-carga { font-size: 0.76rem; color: #718096; margin: -6px 0 12px 4px; }
+  .vp-filtros select { max-width: 210px; }
+  .vp-filtros:empty { display: none; }
+  .vp-limpiar { margin-left: auto; background: none; border: 1px solid #cbd5e0; color: #4a5568; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 0.82rem; font-weight: 600; font-family: inherit; }
+  .vp-limpiar:disabled { opacity: .45; cursor: default; }
+  .vp-table th, .vp-table td { padding: 6px 9px; }
+  .vp-table td { vertical-align: top; }
+  .vp-th { cursor: pointer; user-select: none; white-space: nowrap; }
+  .vp-th:hover { color: #1a5276; }
+  .vp-table th.num { text-align: right; }
+  .vp-vacio { text-align: center; color: #a0aec0; padding: 18px !important; font-style: italic; }
+  .vp-total td { border-top: 2px solid #cbd5e0; font-weight: 700; background: #f7fafc; }
+  .vp-nombre { display: inline-block; max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+  .vp-nombre.vp-ancho { max-width: 240px; }
+  .vp-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .vp-col-neto { min-width: 128px; }
+  .vp-dos .vp-nombre { max-width: 175px; }
+  .vp-dos .vp-table th, .vp-dos .vp-table td { padding: 6px 7px; }
+  .vp-bar { height: 6px; background: #edf2f7; border-radius: 4px; overflow: hidden; margin-top: 4px; }
+  .vp-bar span { display: block; height: 100%; border-radius: 4px; }
+  .vp-sub { font-size: 0.68rem; color: #718096; font-weight: 400; }
+  .vp-seg { padding: 14px 16px 2px; }
+  .vp-seg .seg-bar { height: 26px; margin-bottom: 8px; }
+  .vp-seg .seg-bar .seg { border-right: 2px solid #fff; }
+  .vp-seg .seg-bar .seg:last-child { border-right: none; }
+  .vp-fila-filtro { cursor: pointer; }
+  .vp-fila-filtro:hover { background: #f1f7fc; }
+  .vp-fila-filtro.activa { background: #ebf8ff; box-shadow: inset 3px 0 0 #1a5276; }
+  .vp-sube { color: #1e8449; font-weight: 700; }
+  .vp-baja { color: #c0392b; font-weight: 700; }
+  .vp-matriz td, .vp-matriz th { white-space: nowrap; }
+  .vp-cero { color: #cbd5e0; }
+  .vp-buscar { padding: 6px 10px; border: 1px solid #cbd5e0; border-radius: 6px; font-size: 0.82rem; font-family: inherit; width: 260px; max-width: 100%; }
+  .vp-scroll { overflow: auto; max-height: 520px; }
+  .vp-scroll .mini-table th { position: sticky; top: 0; z-index: 1; }
+  .vp-dos { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 18px; margin-bottom: 22px; }
+  .vp-dos .dash-card { margin-bottom: 0; }
+  #vp-overlay .modal-box { max-width: 780px; }
+  .vp-info, .vp-ok, .vp-warn, .vp-err { padding: 9px 12px; border-radius: 7px; font-size: 0.82rem; margin-bottom: 8px; line-height: 1.45; }
+  .vp-info { background: #ebf5fb; color: #1a5276; }
+  .vp-ok { background: #e9f7ef; color: #1e6f43; }
+  .vp-warn { background: #fef5e7; color: #7e5109; }
+  .vp-err { background: #fdedec; color: #922b21; }
+  .vp-previa-meses { margin: 6px 0 10px; }
+  .vp-omitido td { color: #a0aec0; text-decoration: line-through; }
+  .vp-omitido td:last-child { text-decoration: none; }
+  .vp-corte { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; font-size: 0.84rem; }
+  .vp-corte label { font-weight: 700; color: #4a5568; }
+  .vp-corte select { padding: 5px 9px; border: 1px solid #cbd5e0; border-radius: 6px; font-family: inherit; }
+  .vp-ayuda { font-size: 0.8rem; color: #4a5568; line-height: 1.5; margin-bottom: 12px; }
+  .vp-ayuda li { margin-left: 18px; }
+  @media (max-width: 760px) { #panel-parcelar .mov-toolbar { flex-wrap: wrap; } .vp-dos { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -306,10 +364,12 @@
     <button class="dash-tab" id="tab-legalizacion" onclick="switchDashTab('legalizacion')" style="display:none">🧾 Legalización de gastos</button>
     <!-- Administrador o permiso «dashboard_rentabilidad» (solo ver): rentabilidad estimada de IASO (js/rentabilidad.js la muestra tras cargar los permisos) -->
     <button class="dash-tab" id="tab-rentabilidad" onclick="switchDashTab('rentabilidad')" style="display:none">💰 Rentabilidad IASO</button>
+    <!-- Administrador o permiso «dashboard_ventas_parcelar» (solo ver): ventas de PARCELAR según el informe de contabilidad (js/ventas-parcelar.js lo muestra tras cargar los permisos) -->
+    <button class="dash-tab" id="tab-parcelar" onclick="switchDashTab('parcelar')" style="display:none">📈 Indicadores PARCELAR</button>
   </div>
 
-  <!-- Filters -->
-  <div class="dash-filters">
+  <!-- Filters (la pestaña «Indicadores PARCELAR» los oculta: trae los suyos) -->
+  <div class="dash-filters" id="dash-filters">
     <div class="fg" id="df-emp-fg"><label>Empresa</label><select id="df-emp"><option value="">Todas</option></select></div>
     <div class="fg"><label>Desde</label><input type="date" id="df-desde" title="Fecha del pedido — desde" style="width:150px"></div>
     <div class="fg"><label>Hasta</label><input type="date" id="df-hasta" title="Fecha del pedido — hasta" style="width:150px"></div>
@@ -684,6 +744,98 @@
     </div>
   </div>
 
+  <!-- ═══ Pestaña: Indicadores PARCELAR (administrador; con el permiso «dashboard_ventas_parcelar», solo consulta) ═══ -->
+  <div id="panel-parcelar" style="display:none">
+    <div class="mov-toolbar">
+      <div id="vp-chip"></div>
+      <div class="vp-toolbar-btns">
+        <button class="btn-vp-cargar" id="vp-btn-cargar" onclick="dVpAbrirCarga()" style="display:none" title="Reemplaza las ventas del año con el informe de contabilidad">📤 Cargar Excel</button>
+        <button class="btn-export" onclick="dVpExportar()">📊 Exportar Excel</button>
+      </div>
+    </div>
+    <div class="dash-filters vp-filtros" id="vp-filtros"></div>
+    <div class="empty" id="vp-msg" style="display:none"></div>
+    <div id="vp-contenido" style="display:none">
+      <div class="kpi-grid" id="vp-kpis"></div>
+
+      <div class="dash-card" style="margin-bottom:22px">
+        <div class="dash-card-head"><h4>📅 Ventas por mes</h4><div class="sub" id="vp-mes-sub"></div></div>
+        <div class="dash-card-body">
+          <div class="chart-wrap tall"><canvas id="cv-vp-mes" aria-label="Venta neta y facturado por mes" role="img"></canvas></div>
+        </div>
+        <div class="dash-card-body" style="padding:0;overflow:auto;border-top:1px solid #edf2f7" id="vp-mes-tabla"></div>
+      </div>
+
+      <div class="vp-dos">
+        <div class="dash-card">
+          <div class="dash-card-head"><h4>🧑‍💼 Por vendedor</h4><div class="sub" id="vp-vend-sub"></div></div>
+          <div class="dash-card-body" style="padding:0;overflow:auto" id="vp-vend"></div>
+        </div>
+        <div class="dash-card">
+          <div class="dash-card-head"><h4>🗺️ Por zona</h4><div class="sub" id="vp-zona-sub"></div></div>
+          <div class="dash-card-body" style="padding:0;overflow:auto" id="vp-zona"></div>
+        </div>
+      </div>
+
+      <div class="vp-dos">
+        <div class="dash-card">
+          <div class="dash-card-head"><h4>🏷️ Por unidad de negocio</h4><div class="sub" id="vp-unidad-sub"></div></div>
+          <div class="dash-card-body" style="padding:0;overflow:auto" id="vp-unidad"></div>
+        </div>
+        <div class="dash-card">
+          <div class="dash-card-head"><h4>🧪 Por clasificación</h4><div class="sub" id="vp-clasif-sub"></div></div>
+          <div class="dash-card-body" style="padding:0;overflow:auto" id="vp-clasif"></div>
+        </div>
+      </div>
+
+      <div class="dash-card" style="margin-bottom:22px">
+        <div class="dash-card-head"><h4>📆 Venta neta por vendedor y mes</h4><div class="sub">millones de pesos · pasa el cursor para ver el valor exacto</div></div>
+        <div class="dash-card-body" style="padding:0;overflow:auto" id="vp-vendmes"></div>
+      </div>
+
+      <div class="dash-card" style="margin-bottom:22px">
+        <div class="dash-card-head"><h4>👥 Clientes</h4><div class="sub" id="vp-cli-sub"></div></div>
+        <div class="rent-controles"><input type="search" class="vp-buscar" id="vp-cli-q" placeholder="Buscar cliente, vendedor o zona…" oninput="dVpPintarClientes()"></div>
+        <div class="dash-card-body vp-scroll" style="padding:0" id="vp-cli"></div>
+      </div>
+
+      <div class="dash-card" style="margin-bottom:22px">
+        <div class="dash-card-head"><h4>📦 Productos</h4><div class="sub" id="vp-prod-sub"></div></div>
+        <div class="rent-controles"><input type="search" class="vp-buscar" id="vp-prod-q" placeholder="Buscar producto, unidad o clasificación…" oninput="dVpPintarProductos()"></div>
+        <div class="dash-card-body vp-scroll" style="padding:0" id="vp-prod"></div>
+      </div>
+
+      <div class="mov-nota" id="vp-nota"></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Cargar el informe de ventas de PARCELAR (solo administrador) -->
+<div class="overlay" id="vp-overlay" onclick="if (event.target === this) dVpCerrarCarga()">
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="vp-overlay-titulo">
+    <div class="mhdr">
+      <div><h2 id="vp-overlay-titulo">📤 Cargar ventas de PARCELAR</h2><div class="meta"><span>Informe de ventas que exporta contabilidad (Excel)</span></div></div>
+      <button type="button" class="btn-close" onclick="dVpCerrarCarga()" title="Cerrar">✕</button>
+    </div>
+    <div class="mbody">
+      <div class="vp-ayuda">
+        <ul>
+          <li>Elige el Excel con las columnas <b>Vendedor, Cliente, Zona, Unidad de negocio, Clasificación, Documento, Fecha, Descripción, Cantidad, Presentación, Litros e ITotal</b> (el mismo formato de «INFORME DE VENTAS»).</li>
+          <li>La carga <b>reemplaza todas las ventas del año</b> del archivo. Antes de cargar verás el resumen y podrás elegir hasta qué mes se carga.</li>
+        </ul>
+      </div>
+      <input type="file" id="vp-archivo" accept=".xlsx,.xlsm,.xls" onchange="dVpArchivoElegido(this)">
+      <div id="vp-previa" style="margin-top:14px"></div>
+    </div>
+    <div class="mftr">
+      <span></span>
+      <div class="mftr-btns">
+        <button type="button" class="btn-cancel" onclick="dVpCerrarCarga()">Cancelar</button>
+        <button type="button" class="btn-confirm" id="vp-btn-confirmar" onclick="dVpConfirmarCarga()" disabled>Cargar</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -691,12 +843,13 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
 <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<script src="js/shared.js?v=20261125a"></script>
-<script src="js/auth.js?v=20261125b"></script>
+<script src="js/shared.js?v=20261207b"></script>
+<script src="js/auth.js?v=20261207a"></script>
 <script src="js/notificaciones.js?v=20261202a"></script>
 <script src="js/existencias.js?v=20261023a"></script>
 <script src="js/legalizacion-prorrateo.js?v=20261123a"></script>
 <script src="js/rentabilidad.js?v=20261125e"></script>
-<script src="js/dashboard.js?v=20261125a"></script>
+<script src="js/ventas-parcelar.js?v=20261207a"></script>
+<script src="js/dashboard.js?v=20261207a"></script>
 </body>
 </html>

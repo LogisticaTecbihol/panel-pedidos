@@ -22,6 +22,7 @@ var AUTH = (function() {
     { key: 'reportes',     label: '📈 Reportes' },
     { key: 'dashboard',    label: '📊 Dashboard' },
     { key: 'dashboard_rentabilidad', label: '💰 Dashboard → Rentabilidad IASO (solo ver)' },
+    { key: 'dashboard_ventas_parcelar', label: '📈 Dashboard → Indicadores PARCELAR (solo ver)' },
     { key: 'reabastecimiento', label: '🔄 Reabastecimiento' },
     { key: 'bodegas_consignacion', label: '🏬 Bodegas en Consignación' },
     { key: 'cartera',      label: '💳 Cartera' },

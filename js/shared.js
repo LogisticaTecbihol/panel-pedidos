@@ -596,6 +596,21 @@ async function apiGet(action, opts) {
       if (res.error) return { ok: false, error: res.error.message };
       return { ok: true, clasificaciones: _addRow(res.data) };
     }
+    // Dashboard → «Indicadores PARCELAR» (supabase/migrations/create_ventas_parcelar.sql). Solo el administrador o
+    // quien tenga el permiso «dashboard_ventas_parcelar» (RLS; a los demás les devuelve 0 filas sin error).
+    // Cargas VIGENTES (una por año) y el detalle de un año (opts.anio), paginado de a 1000.
+    if (action === 'getVentasParcelarCargas') {
+      var resVpc = await _fetchAllRows('VentasParcelarCargas', cols, function(q) { return q.eq('Vigente', true); });
+      if (resVpc.error) return { ok: false, error: resVpc.error.message, code: resVpc.error.code };
+      return { ok: true, cargas: resVpc.data };
+    }
+    if (action === 'getVentasParcelar') {
+      var anioVp = Number(opts && opts.anio);
+      if (!anioVp) return { ok: false, error: 'Falta el año' };
+      var resVp = await _fetchAllRows('VentasParcelar', cols, function(q) { return q.eq('Anio', anioVp); });
+      if (resVp.error) return { ok: false, error: resVp.error.message, code: resVp.error.code };
+      return { ok: true, filas: resVp.data };
+    }
     if (action === 'getVehiculos') {
       var res = await _fetchAllRows('Vehiculos', cols);
       if (res.error) return { ok: false, error: res.error.message };
@@ -3004,6 +3019,22 @@ async function _apiPostCore(body) {
 
     // «Restablecer»: borra el costo manual y el producto vuelve a su costo automático. El valor anterior
     // queda en audit_log (quién y cuándo).
+    // ── Dashboard → «Indicadores PARCELAR»: reemplaza TODAS las ventas del año con las del Excel ──
+    // (supabase/migrations/create_ventas_parcelar.sql). Una sola transacción en la base: si falla, queda lo anterior.
+    // body: { carga: { Anio, Archivo, Hoja, Corte_Hasta, Filas_Omitidas, Total_Archivo }, filas: [...] }
+    if (action === 'cargarVentasParcelar') {
+      if (!body.carga || !body.carga.Anio) return { ok: false, error: 'Falta el año de la carga' };
+      if (!Array.isArray(body.filas) || !body.filas.length) return { ok: false, error: 'El archivo no trae líneas de venta' };
+      var resCvp = await _sb.rpc('cargar_ventas_parcelar', { p_carga: body.carga, p_filas: body.filas });
+      if (resCvp.error) {
+        var eCvp = resCvp.error;
+        if (eCvp.code === '42501') return { ok: false, error: 'Solo un administrador puede cargar las ventas de PARCELAR' };
+        if (eCvp.code === 'PGRST202' || eCvp.code === '42883' || eCvp.code === '42P01') return { ok: false, error: 'Falta aplicar la migración create_ventas_parcelar.sql en la base de datos' };
+        return { ok: false, error: eCvp.message };
+      }
+      return { ok: true, resultado: resCvp.data };
+    }
+
     if (action === 'eliminarCostoProducto') {
       if (!body.id) return { ok: false, error: 'Falta el id del costo' };
       var resDelCP = await _sb.from('CostosProducto').delete().eq('id', body.id).select('id');

@@ -1123,6 +1123,53 @@ estado `dRentSub`): «💰 Rentabilidad» (todo lo anterior, sin cambios) y «�
 - Probado: el módulo puro con casos hechos a mano (61 comprobaciones: NIT con DV y puntos, unión por nombre, costo manual/Mayorista/sin costo, remisión anulada y sin fecha, períodos, el piso del 01/07 —30/06 fuera, 01/07 dentro, «Desde» anterior y posterior—, suma de las cuatro vistas); con **datos reales de producción** (1.026 líneas de IASO, 668 OC, 1.098 precios, 12 costos manuales, 84 clasificaciones) y contrastado con una consulta SQL independiente
   (303 unidades, 31 productos, mismo desglose por mes y misma huella md5 de unidades por producto); y la pantalla con el arnés de navegador sobre el código real con Supabase simulado (cambio de sub-pestaña, tablas, costo manual y clasificación → resumen, Excel, período vacío, septiembre, el piso con «Desde» vacío / anterior / posterior, bonificación de junio y carga histórica fuera, HTML malicioso en el cliente). **No se probó** con la sesión de un administrador real ni el aspecto a ojo (panel de pruebas angosto).
 
+## Dashboard: pestaña «Indicadores PARCELAR» (informe de ventas de contabilidad)
+
+Pedido 2026-12-07 con `INFORME DE VENTAS ENERO A NOVIEMBRE 2026.xlsx`. Pestaña nueva del Dashboard (`dashboard.html`, botón «📈 Indicadores PARCELAR») con los indicadores de ventas de PARCELAR del año
+según el **informe que exporta contabilidad** (no sale de Pedidos). **Estado (2026-12-07): migraciones remotas `create_ventas_parcelar` y `ventas_parcelar_privilegios_minimos` APLICADAS en producción**; permiso asignado a
+Carlos Ramirez. **El código se subió a `main` el 2026-12-09** (GitHub Pages lo publica) y **al subirlo NO había ventas cargadas** (tablas vacías): falta que el administrador cargue el Excel con el botón.
+
+Decisiones del usuario:
+- **Los datos se cargan desde el panel** (no van en el repositorio: el JS es público). El administrador usa «📤 Cargar Excel» en la pestaña; cada carga **reemplaza todo el año** del archivo.
+- **Quién ve**: el administrador y quien tenga el permiso nuevo **`dashboard_ventas_parcelar`** (casilla «📈 Dashboard → Indicadores PARCELAR (solo ver)» en Usuarios). Al 2026-12-07 solo Carlos Ramirez (editor). Necesita además el módulo `dashboard`.
+  Cargar: solo el administrador.
+- **Cifra principal = venta neta** = facturas (FV) − devoluciones (DMC) − notas crédito (NCCL) = suma de ITotal = «Total general» del Excel. Facturado, devoluciones y notas crédito salen aparte.
+- **Solo enero a noviembre**: la vista previa de la carga trae «Cargar hasta (incluido)»; por defecto excluye el mes en curso (`corteSugerido`). Las 50 líneas del 2-dic ($24.043.070) del archivo quedan fuera.
+
+**Modelo** (`supabase/migrations/create_ventas_parcelar.sql` + `_rollback.sql`):
+- `VentasParcelarCargas`: una fila por carga (año, archivo, hoja, rango de fechas, corte, filas, omitidas, venta neta, facturado, «Total general» del archivo). Una vigente por año; las anteriores quedan como historial. Auditoría estándar.
+- `VentasParcelar`: una fila por línea del Excel (sin las filas «Total …»), con `Carga_Id`. **Sin auditoría por fila** a propósito (cada carga cambia ~3.000 filas).
+- RPC `cargar_ventas_parcelar(p_carga, p_filas)` (SECURITY INVOKER): exige administrador si hay sesión, valida que todas las fechas sean del año, bloquea por año, borra el año, marca no vigente la carga anterior y crea la nueva con sus totales. Todo en una transacción.
+- RLS: leer = admin o `user_has_module('dashboard_ventas_parcelar')`; escribir = admin. `anon` sin acceso. Supabase da ALL a `authenticated` en tablas nuevas (con TRUNCATE, que se salta RLS): la 2.ª migración lo deja en
+  SELECT/INSERT/UPDATE/DELETE (cargas) y SELECT/INSERT/DELETE (detalle); el archivo del repo ya trae el `REVOKE` corregido.
+- La clave del permiso se agregó al CHECK `usuario_modulos_modulo_check` sobre la lista vigente. **Si agregas otro módulo, parte de esa lista.** Se subió `auth.js?v=20261207a` en las 25 páginas con barra
+  (el modal de Usuarios borra y reinserta todos los módulos: con un `auth.js` anterior un guardado quitaría el permiso).
+
+**Lectura del Excel** (`js/ventas-parcelar.js`, objeto puro `VentasParcelar`, también exportable a Node): busca la hoja con más columnas reconocidas y el encabezado en las primeras 25 filas; acepta variantes de nombre
+(«CALSIFICIACION», «PRESNTACION», «FECHA1», «ITOTAL»). Obligatorias: Vendedor, Cliente, Documento, Fecha, Cantidad, ITotal. Omite las filas «Total …» (subtotales) y toma el «Total general» para cuadrar; arrastra vendedor
+y cliente vacíos de la fila anterior; calcula Litros (presentación × cantidad) si falta. Frena la carga si hay líneas inválidas, si no hay líneas o si hay fechas de varios años; avisa si la suma no cuadra con el «Total general».
+«FERTILIZACION FOLIAR» se une con «FERTILIZANTE FOLIAR» (`ALIAS_CLASIF`).
+
+**Indicadores** (`VentasParcelar.calcular`, por fecha del documento; filtros propios: año, desde/hasta por mes, vendedor, zona, unidad de negocio, clasificación; los filtros generales del Dashboard se ocultan en esta pestaña):
+- Tarjetas: venta neta, facturado (facturas y ticket promedio), devoluciones + notas crédito (y % de lo facturado), clientes con compra (con al menos una FV), unidades netas (+ bonificadas), litros netos (+ bonificados).
+- Gráfico por mes (barras = venta neta, línea = facturado; un solo eje) con tabla y variación contra el mes anterior.
+- Por vendedor, zona, unidad de negocio (con barra de participación) y clasificación; **clic en una fila filtra** (otro clic lo suelta). Matriz vendedor × mes. Clientes y productos con búsqueda y orden por columna.
+- **Bonificada** = línea FV/DMC con valor unitario menor a $10 (`VALOR_UNIT_BONIF`): sus unidades y litros van aparte; su valor (casi nulo) sí está en la venta neta.
+- Excel `indicadores_PARCELAR_<año>_<fecha>.xlsx` con 10 hojas (Resumen, Por mes, Por vendedor, Vendedor por mes, Por zona, Por unidad de negocio, Por clasificación, Clientes, Productos, Detalle), con los filtros aplicados.
+- Cifras del archivo, enero–noviembre 2026: 2.889 líneas, venta neta $1.347.014.801, facturado $1.550.814.842 (839 facturas), devoluciones $185.756.890, notas crédito $18.043.151, 116 clientes con compra.
+
+**Código**: `js/ventas-parcelar.js` (carga ANTES de `dashboard.js`), ganchos en `dashboard.js` (`D_TABS`, `switchDashTab` con su permiso y oculta `#dash-filters`, `loadDashboard` → `dVpAplicarPermiso` / `dVpInvalidar`,
+`buildDashboard`), `apiGet('getVentasParcelarCargas' | 'getVentasParcelar', {anio})` y `apiPost({action:'cargarVentasParcelar'})` en `shared.js`. Backup (`BACKUP_TABLES`) y Auditoría incluyen las tablas.
+
+**Probado**:
+- La migración en una transacción revertida contra producción con usuarios reales simulados (carga, reemplazo, otro año, vacío, Carlos sin y con permiso, Carlos no puede cargar ni borrar, contabilidad sin permiso, `anon`,
+  CHECK con clave inventada, auditoría solo de las cargas). Ya aplicada: objetos, RLS, privilegios y asesor de seguridad sin avisos nuevos.
+- La página real `dashboard.html` con los `shared.js` / `auth.js` / `dashboard.js` / `ventas-parcelar.js` reales y Supabase simulado, cargando el **Excel real** por el modal: vista previa (2.939 líneas, cuadra con el «Total general»,
+  corte en noviembre → 2.889), las sumas de cada dimensión igual al total, **cifras idénticas a un cálculo independiente en Python** (por vendedor, por mes, facturas y clientes), filtros y clic en filas, búsqueda, orden,
+  Excel (10 hojas, Detalle de 2.889 filas), reemplazo con corte en diciembre, falla de la base sin tocar lo anterior, archivo no Excel, Excel sin columnas, dos años, cantidad inválida, selector de años, HTML malicioso
+  escapado, lectura caída y reintento; usuario con permiso (ve todo, sin «Cargar Excel», la base le rechaza la carga), usuario sin permiso (sin pestaña, 0 filas); 1366 px y 375 px sin desborde de la pestaña.
+- **No se probó** con un usuario real ni la carga contra el Supabase real (la hará el administrador con el botón).
+
 ## Ingresos: Contabilidad ve también los ingresos de su empresa ORIGEN
 
 Caso 2026-11-25 (Sharon Bajonero, contabilidad GREEN/IAS): no veía en `ingresos.html` el ingreso RESO-RE-0082 (Empresa_Origen GREEN, Empresa_Destino RESO, reenvase de la planta Mosquera). La política
