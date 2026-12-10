@@ -1133,7 +1133,7 @@ Decisiones del usuario:
 - **Los datos se cargan desde el panel** (no van en el repositorio: el JS es público). El administrador usa «📤 Cargar Excel» en la pestaña; cada carga **reemplaza todo el año** del archivo.
 - **Quién ve**: el administrador y quien tenga el permiso nuevo **`dashboard_ventas_parcelar`** (casilla «📈 Dashboard → Indicadores PARCELAR (solo ver)» en Usuarios). Al 2026-12-07 solo Carlos Ramirez (editor). Necesita además el módulo `dashboard`.
   Cargar: solo el administrador.
-- **Cifra principal = venta neta** = facturas (FV) − devoluciones (DMC) − notas crédito (NCCL) = suma de ITotal = «Total general» del Excel. Facturado, devoluciones y notas crédito salen aparte.
+- **Cifra principal = venta neta** = facturas (FV) − devoluciones (DMC). **Desde el 2026-12-10 las notas crédito (NCCL) no entran en ningún indicador** (ver «Notas crédito fuera de los indicadores» más abajo), así que la venta neta ya NO es el «Total general» del Excel. Facturado y devoluciones salen aparte.
 - **Solo enero a noviembre**: la vista previa de la carga trae «Cargar hasta (incluido)»; por defecto excluye el mes en curso (`corteSugerido`). Las 50 líneas del 2-dic ($24.043.070) del archivo quedan fuera.
 
 **Modelo** (`supabase/migrations/create_ventas_parcelar.sql` + `_rollback.sql`):
@@ -1151,12 +1151,12 @@ y cliente vacíos de la fila anterior; calcula Litros (presentación × cantidad
 «FERTILIZACION FOLIAR» se une con «FERTILIZANTE FOLIAR» (`ALIAS_CLASIF`).
 
 **Indicadores** (`VentasParcelar.calcular`, por fecha del documento; filtros propios: año, desde/hasta por mes, vendedor, zona, unidad de negocio, clasificación; los filtros generales del Dashboard se ocultan en esta pestaña):
-- Tarjetas: venta neta, facturado (facturas y ticket promedio), devoluciones + notas crédito (y % de lo facturado), clientes con compra (con al menos una FV), unidades netas (+ bonificadas), litros netos (+ bonificados).
+- Tarjetas: venta neta, facturado (facturas y ticket promedio), devoluciones (y % de lo facturado), clientes con compra (con al menos una FV), unidades netas (+ bonificadas), litros netos (+ bonificados).
 - Gráfico por mes (barras = venta neta, línea = facturado; un solo eje) con tabla y variación contra el mes anterior.
 - Por vendedor, zona, unidad de negocio (con barra de participación) y clasificación; **clic en una fila filtra** (otro clic lo suelta). Matriz vendedor × mes. Clientes y productos con búsqueda y orden por columna.
 - **Bonificada** = línea FV/DMC con valor unitario menor a $10 (`VALOR_UNIT_BONIF`): sus unidades y litros van aparte; su valor (casi nulo) sí está en la venta neta.
 - Excel `indicadores_PARCELAR_<año>_<fecha>.xlsx` con 10 hojas (Resumen, Por mes, Por vendedor, Vendedor por mes, Por zona, Por unidad de negocio, Por clasificación, Clientes, Productos, Detalle), con los filtros aplicados.
-- Cifras del archivo, enero–noviembre 2026: 2.889 líneas, venta neta $1.347.014.801, facturado $1.550.814.842 (839 facturas), devoluciones $185.756.890, notas crédito $18.043.151, 116 clientes con compra.
+- Cifras del archivo, enero–noviembre 2026: 2.889 líneas, total del informe $1.347.014.801 (con notas crédito), facturado $1.550.814.842 (839 facturas), devoluciones $185.756.890, notas crédito $18.043.151, 116 clientes con compra. Sin notas crédito, la venta neta que muestra la pestaña es $1.365.057.952.
 
 **Código**: `js/ventas-parcelar.js` (carga ANTES de `dashboard.js`), ganchos en `dashboard.js` (`D_TABS`, `switchDashTab` con su permiso y oculta `#dash-filters`, `loadDashboard` → `dVpAplicarPermiso` / `dVpInvalidar`,
 `buildDashboard`), `apiGet('getVentasParcelarCargas' | 'getVentasParcelar', {anio})` y `apiPost({action:'cargarVentasParcelar'})` en `shared.js`. Backup (`BACKUP_TABLES`) y Auditoría incluyen las tablas.
@@ -1186,23 +1186,24 @@ Pedido 2026-12-10: comparar 2025 contra 2026. **Sin migración**: los dos años 
 - **Filtros**: comparando, ofrecen lo de los dos años (`unirOpciones`), así que se puede elegir un vendedor que solo vendió en 2025. El clic en una fila filtra los dos años.
 
 **Pantalla** (`dVpPintar*Cmp`):
-- Tarjetas con el valor del año elegido y «▼ 21,3 % vs. 2025: $1.711 M». En devoluciones y notas crédito, subir sale en rojo.
+- Tarjetas con el valor del año elegido y «▼ 23,9 % vs. 2025: $1.793 M». En devoluciones, subir sale en rojo.
 - Mes a mes: barras de los dos años (gris = el anterior) y tabla con facturado, venta neta, diferencia, variación, **acumulado** y clientes.
 - Vendedor, zona, unidad y clasificación en millones, con barras a la misma escala. Unidad de negocio lleva además la barra de mezcla de cada año.
 - Clientes y productos: chips de resumen clicables (los dos años / crecieron / cayeron / nuevos / dejaron de comprar) y selector de estado. Las tablas comparativas llevan la clase `vp-cmp-tabla` (menos relleno) para caber a 1366 px.
 - «Venta neta por vendedor y mes» sigue mostrando solo el año elegido y lo dice en su subtítulo.
 - Excel `indicadores_PARCELAR_2026_vs_2025_<fecha>.xlsx` (`dVpExportarCmp`): las mismas 10 hojas con columnas de los dos años. «Detalle» trae las líneas de los dos años con la columna Año.
 
-**Cifras al 2026-12-10, enero–noviembre**:
+**Cifras al 2026-12-10, enero–noviembre, sin notas crédito**:
 
 | | 2025 | 2026 | Variación |
 |---|---|---|---|
-| Venta neta | $1.711.142.544 | $1.347.014.801 | −21,3 % |
+| Venta neta | $1.793.265.377 | $1.365.057.952 | −23,9 % |
 | Facturado | $1.957.264.214 | $1.550.814.842 | −20,8 % |
 | Clientes con compra | 155 | 116 | −25,2 % |
 
-- Clientes: 71 compraron los dos años (27 crecieron, 43 cayeron), 45 son nuevos ($521 M), 84 dejaron de comprar (tenían $275 M en 2025) y 10 tienen solo devoluciones o notas crédito.
-- Productos: 101 se vendieron los dos años, 25 son nuevos y 41 no tuvieron ventas en 2026.
+- Clientes: 71 compraron los dos años (25 crecieron, 45 cayeron), 45 son nuevos ($521 M), 84 dejaron de comprar (tenían $302 M en 2025) y 10 tienen solo devoluciones.
+- Productos: 101 se vendieron los dos años, 25 son nuevos, 41 no tuvieron ventas en 2026 y 7 tienen solo devoluciones (3 productos que solo aparecían en notas crédito ya no salen).
+- Con las notas crédito (como se publicó el mismo día, antes del cambio de abajo) eran −21,3 % ($1.711 M → $1.347 M), 27 crecieron y 43 cayeron.
 
 **Probado** con el arnés de navegador (`dashboard.html` real con Supabase simulado), sembrado con los **dos Excel reales** por la misma lectura de la carga (`leerLibro` + `aplicarCorte`). Las cargas quedaron idénticas a producción.
 - Cifras contra SQL independiente sobre la base real: las 6 tarjetas de cada año, los 11 meses, el acumulado, las sumas de cada tabla, los conteos de estado de clientes y productos y los clientes que más cayeron.
@@ -1210,6 +1211,16 @@ Pedido 2026-12-10: comparar 2025 contra 2026. **Sin migración**: los dos años 
 - La página tiene un desborde horizontal por la barra de navegación, también en «Resumen general»: es anterior a este cambio.
 
 **No se probó** con un usuario real contra el Supabase real.
+
+### Indicadores PARCELAR: notas crédito fuera de los indicadores (2026-12-10)
+
+Pedido 2026-12-10: «quita el valor de las notas crédito de estos indicadores». Decisiones del usuario: **quitarlas del todo** (no restarlas ni mostrarlas aparte) y en **toda la pestaña** (con y sin comparar, y los dos Excel). **Sin migración**.
+
+- **Cálculo**: `VentasParcelar.preparar` descarta las líneas de clase `nc` (`claseDoc`: tipo que empieza por «NC»; en los informes, NCCL). Venta neta = facturas − devoluciones; el % de devoluciones es devoluciones ÷ facturado. En los informes las NCCL no traen cantidad ni litros, así que unidades y litros no cambian. Los agregados conservan los campos `nc` / `nNC`, que ahora valen 0.
+- **La carga no cambió**: el Excel se sigue cargando completo, con sus notas crédito, y `cargar_ventas_parcelar` guarda en `VentasParcelarCargas.Valor_Neto` el total CON notas crédito (cuadra con el «Total general» del archivo). Por eso la vista previa de la carga, el aviso de reemplazo y el mensaje al terminar dicen «total del informe … (con notas crédito)», no «venta neta». La venta neta de la pestaña ya no coincide con el «Total general»; la nota de la pestaña y el Excel lo dicen.
+- **Pantalla**: la tarjeta «Devoluciones y notas crédito» pasó a «Devoluciones»; se quitaron la columna «Notas crédito» del mes a mes y «Devol. + NC» de vendedor / zona / unidad / clasificación y de clientes (ahora «Devoluciones», que ordena por el monto: clave `devol`). En el Excel salen las filas y columnas de notas crédito y la hoja «Detalle» no trae líneas NCCL.
+- Para volver a incluirlas basta con quitar `&& x.clase !== 'nc'` del filtro de `preparar` (y devolver las columnas a pantalla y Excel).
+- **Probado** con el mismo arnés y los dos Excel reales: los totales sin notas crédito, los 11 meses de cada año, el acumulado, las sumas de cada tabla y los conteos de clientes, contra SQL independiente sobre la base real; tarjetas y tablas sin notas crédito; los dos Excel (Detalle sin NCCL: 2.854 líneas de 2026 y 3.319 de 2025 ene–nov); textos de la carga; 1366 px y 375 px; sin errores de consola. Los conteos de productos se comprobaron solo en SQL. **No se probó** con un usuario real.
 
 ## Ingresos: Contabilidad ve también los ingresos de su empresa ORIGEN
 

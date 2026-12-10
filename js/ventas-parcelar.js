@@ -7,8 +7,9 @@
 //   · Los datos viven en Supabase (VentasParcelar / VentasParcelarCargas; supabase/migrations/create_ventas_parcelar.sql),
 //     NUNCA en este archivo: el JS es público.
 //   · Ver: el administrador o el permiso «dashboard_ventas_parcelar». Cargar el Excel: solo el administrador.
-//   · Cifra principal = VENTA NETA = facturas (FV) − devoluciones (DMC) − notas crédito (NC…): la suma de ITotal,
-//     igual al «Total general» del Excel. Facturado, devoluciones y notas crédito se muestran aparte.
+//   · Cifra principal = VENTA NETA = facturas (FV) − devoluciones (DMC). Las NOTAS CRÉDITO (NC…) NO entran en ningún indicador
+//     (decisión del usuario, 2026-12-10): se cargan y quedan en la base, pero `preparar` las descarta. Por eso la venta neta ya
+//     no coincide con el «Total general» del Excel (que sí las resta). Facturado y devoluciones se muestran aparte.
 //   · Bonificada = línea de factura o devolución con valor unitario menor a $10 (el sistema las factura a $1 o $0):
 //     sus unidades y litros van aparte de lo vendido.
 //   · Período por FECHA DEL DOCUMENTO, con su propio filtro de meses (los «Desde / Hasta» del Dashboard no aplican).
@@ -259,7 +260,8 @@ var VentasParcelar = (function() {
         litros: r.Litros == null || r.Litros === '' ? 0 : (Number(r.Litros) || 0),
         bonif: (clase === 'fv' || clase === 'dev') && cant !== 0 && Math.abs(valor) < VALOR_UNIT_BONIF * Math.abs(cant)
       };
-    }).filter(function(x) { return /^\d{4}-\d{2}-\d{2}$/.test(x.fecha); });
+    // Las notas crédito no entran en los indicadores (2026-12-10): en el informe no traen cantidad ni litros, solo valor.
+    }).filter(function(x) { return /^\d{4}-\d{2}-\d{2}$/.test(x.fecha) && x.clase !== 'nc'; });
   }
 
   function ordenar(a) { return a.sort(function(x, y) { return sinTildes(x).localeCompare(sinTildes(y), 'es'); }); }
@@ -306,7 +308,7 @@ var VentasParcelar = (function() {
       clientes: nCli, productos: Object.keys(a.productos).length,
       unidades: r6(a.unidades), bonif: r6(a.bonif), litros: r6(a.litros), litrosBonif: r6(a.litrosBonif), lineas: a.lineas,
       ticket: nF ? a.facturado / nF : null,
-      pctDevol: a.facturado > 0 ? (a.devol + a.nc) / a.facturado : null,
+      pctDevol: a.facturado > 0 ? a.devol / a.facturado : null,
       pct: totalNeto ? a.neto / totalNeto : null,
       netoPorCliente: nCli ? a.neto / nCli : null,
       precioProm: a.undFV > 0 ? a.valFV / a.undFV : null,
@@ -434,7 +436,7 @@ var VentasParcelar = (function() {
   }
 
   // Cruza dos listas agrupadas (de calcular) por su clave. estado: 'ambos' (con facturas en los dos años), 'nuevo' (solo en act),
-  // 'perdido' (solo en ant) o 'ninguno' (sin facturas en ninguno: solo devoluciones / notas crédito).
+  // 'perdido' (solo en ant) o 'ninguno' (sin facturas en ninguno: solo devoluciones).
   function cruzar(listaAct, listaAnt, post) {
     var m = {}, out = [];
     function fila(c) {
@@ -856,13 +858,11 @@ function dVpPintarKpis() {
   if (!el || !dVpUltimo) return;
   if (dVpUltimo.cmp) { dVpPintarKpisCmp(el); return; }
   var t = dVpUltimo.res.total;
-  var devNc = t.devol + t.nc;
   el.innerHTML =
-    kpiCard('', dMoneyM(t.neto), 'Venta neta', dVpMoney(t.neto) + ' · facturas − devoluciones − notas crédito') +
+    kpiCard('', dMoneyM(t.neto), 'Venta neta', dVpMoney(t.neto) + ' · facturas − devoluciones (sin notas crédito)') +
     kpiCard('green', dMoneyM(t.facturado), 'Facturado', dVpNum(t.nFacturas, 0) + ' factura(s) · ticket promedio ' + (t.ticket == null ? '—' : dMoneyM(t.ticket))) +
-    kpiCard('red', dMoneyM(devNc), 'Devoluciones y notas crédito',
-      'Devoluciones ' + dMoneyM(t.devol) + ' (' + t.nDev + ') · notas crédito ' + dMoneyM(t.nc) + ' (' + t.nNC + ')' +
-      (t.pctDevol == null ? '' : ' · ' + dVpPct(t.pctDevol) + ' de lo facturado')) +
+    kpiCard('red', dMoneyM(t.devol), 'Devoluciones',
+      dVpNum(t.nDev, 0) + ' devolución(es)' + (t.pctDevol == null ? '' : ' · ' + dVpPct(t.pctDevol) + ' de lo facturado')) +
     kpiCard('purple', dVpNum(t.clientes, 0), 'Clientes con compra', 'venta neta promedio por cliente ' + (t.netoPorCliente == null ? '—' : dMoneyM(t.netoPorCliente))) +
     kpiCard('teal', dVpNum(t.unidades, 0), 'Unidades vendidas (netas)', '+ ' + dVpNum(t.bonif, 0) + ' bonificadas · ' + dVpNum(t.productos, 0) + ' producto(s)') +
     kpiCard('orange', dVpNum(t.litros, 0), 'Litros vendidos (netos)', '+ ' + dVpNum(t.litrosBonif, 0) + ' L bonificados · solo productos con presentación en litros');
@@ -878,15 +878,14 @@ function dVpPintarKpisCmp(el) {
   var n0 = function(v) { return dVpNum(v, 0); };
   var opc = function(v, fmt) { return v == null ? '—' : fmt(v); };
   el.innerHTML =
-    card('', dMoneyM(t.neto), 'Venta neta ' + u.anio, dVpMoney(t.neto) + ' · facturas − devoluciones − notas crédito',
+    card('', dMoneyM(t.neto), 'Venta neta ' + u.anio, dVpMoney(t.neto) + ' · facturas − devoluciones (sin notas crédito)',
       dVpKpiCmp(t.neto, a.neto, y, dMoneyM)) +
     card('green', dMoneyM(t.facturado), 'Facturado ' + u.anio,
       n0(t.nFacturas) + ' factura(s) (' + n0(a.nFacturas) + ' en ' + y + ') · ticket ' + opc(t.ticket, dMoneyM) + ' (' + opc(a.ticket, dMoneyM) + ' en ' + y + ')',
       dVpKpiCmp(t.facturado, a.facturado, y, dMoneyM)) +
-    card('red', dMoneyM(t.devol + t.nc), 'Devoluciones y notas crédito ' + u.anio,
-      'Devoluciones ' + dMoneyM(t.devol) + ' (' + dMoneyM(a.devol) + ' en ' + y + ') · notas crédito ' + dMoneyM(t.nc) + ' (' + dMoneyM(a.nc) + ' en ' + y + ')' +
-      ' · ' + opc(t.pctDevol, dVpPct) + ' de lo facturado (' + opc(a.pctDevol, dVpPct) + ' en ' + y + ')',
-      dVpKpiCmp(t.devol + t.nc, a.devol + a.nc, y, dMoneyM, true)) +
+    card('red', dMoneyM(t.devol), 'Devoluciones ' + u.anio,
+      n0(t.nDev) + ' devolución(es) (' + n0(a.nDev) + ' en ' + y + ') · ' + opc(t.pctDevol, dVpPct) + ' de lo facturado (' + opc(a.pctDevol, dVpPct) + ' en ' + y + ')',
+      dVpKpiCmp(t.devol, a.devol, y, dMoneyM, true)) +
     card('purple', n0(t.clientes), 'Clientes con compra ' + u.anio,
       'venta neta por cliente ' + opc(t.netoPorCliente, dMoneyM) + ' (' + opc(a.netoPorCliente, dMoneyM) + ' en ' + y + ')',
       dVpKpiCmp(t.clientes, a.clientes, y, n0)) +
@@ -919,7 +918,6 @@ function dVpPintarMes() {
     { t: 'Clientes', cls: 'num', f: function(r) { return dVpNum(r.clientes, 0); }, p: function(x) { return dVpNum(x.clientes, 0); } },
     { t: 'Facturado', cls: 'num', f: function(r) { return dVpMoney(r.facturado); }, p: function(x) { return dVpMoney(x.facturado); } },
     { t: 'Devoluciones', cls: 'num', f: function(r) { return r.devol ? dVpMoney(-r.devol) : '—'; }, p: function(x) { return dVpMoney(-x.devol); } },
-    { t: 'Notas crédito', cls: 'num', f: function(r) { return r.nc ? dVpMoney(-r.nc) : '—'; }, p: function(x) { return dVpMoney(-x.nc); } },
     { t: 'Venta neta', cls: 'num', f: function(r) { return '<b>' + dVpMoney(r.neto) + '</b>'; }, p: function(x) { return dVpMoney(x.neto); } },
     { t: 'Vs. mes anterior', cls: 'num', f: function(r) {
       if (r.varPct == null) return '—';
@@ -1017,10 +1015,9 @@ function dVpPintarDim(campo) {
     { t: '%', cls: 'num', f: function(r) { return dVpPct(r.pct); }, p: function() { return '100,0 %'; } },
     { t: 'Clientes', cls: 'num', f: function(r) { return dVpNum(r.clientes, 0); }, p: function(x) { return dVpNum(x.clientes, 0); } },
     { t: 'Facturas', cls: 'num', f: function(r) { return dVpNum(r.nFacturas, 0); }, p: function(x) { return dVpNum(x.nFacturas, 0); } },
-    { t: 'Devol. + NC', cls: 'num', f: function(r) {
-      var d = r.devol + r.nc;
-      return d ? dVpMoney(-d) + (r.pctDevol == null ? '' : '<div class="vp-sub" title="Devoluciones y notas crédito sobre lo facturado">' + dVpPct(r.pctDevol) + ' de lo fact.</div>') : '—';
-    }, p: function(x) { return dVpMoney(-(x.devol + x.nc)); } }
+    { t: 'Devoluciones', cls: 'num', f: function(r) {
+      return r.devol ? dVpMoney(-r.devol) + (r.pctDevol == null ? '' : '<div class="vp-sub" title="Devoluciones sobre lo facturado">' + dVpPct(r.pctDevol) + ' de lo fact.</div>') : '—';
+    }, p: function(x) { return dVpMoney(-x.devol); } }
   ];
   var activo = dVpVista[campo];
   var html = '';
@@ -1150,7 +1147,7 @@ function dVpOrdenProd(k) {
 // ── Clientes y productos comparando: estado (nuevo / dejó de comprar / repite) ──
 var DVP_COLS_CMP_CLI = ['nombre', 'vendedor', 'zona', 'netoAnt', 'neto', 'dif', 'var', 'estado', 'ultFecha'];
 var DVP_COLS_CMP_PROD = ['nombre', 'unidad', 'clasif', 'undAnt', 'unidades', 'varUnd', 'netoAnt', 'neto', 'dif', 'var', 'estado'];
-var DVP_COLS_CLI = ['nombre', 'vendedor', 'zona', 'nFacturas', 'facturado', 'pctDevol', 'neto', 'pct', 'ultFecha', 'nMeses'];
+var DVP_COLS_CLI = ['nombre', 'vendedor', 'zona', 'nFacturas', 'facturado', 'devol', 'neto', 'pct', 'ultFecha', 'nMeses'];
 var DVP_COLS_PROD = ['nombre', 'unidad', 'clasif', 'unidades', 'bonif', 'litros', 'neto', 'pct', 'precioProm', 'clientes'];
 
 function dVpFiltroEstado(lista, est) {
@@ -1258,7 +1255,7 @@ function dVpPintarClientes() {
     { t: 'Zona', k: 'zona', f: function(r) { return escHtml(r.zona); } },
     { t: 'Facturas', k: 'nFacturas', cls: 'num', f: function(r) { return dVpNum(r.nFacturas, 0); } },
     { t: 'Facturado', k: 'facturado', cls: 'num', f: function(r) { return dVpMoney(r.facturado); } },
-    { t: 'Devol. + NC', k: 'pctDevol', cls: 'num', f: function(r) { var d = r.devol + r.nc; return d ? dVpMoney(-d) : '—'; } },
+    { t: 'Devoluciones', k: 'devol', cls: 'num', f: function(r) { return r.devol ? dVpMoney(-r.devol) : '—'; } },
     { t: 'Venta neta', k: 'neto', cls: 'num', f: function(r) { return '<b>' + dVpMoney(r.neto) + '</b>'; } },
     { t: '%', k: 'pct', cls: 'num', f: function(r) { return dVpPct(r.pct); } },
     { t: 'Última compra', k: 'ultFecha', cls: 'num', f: function(r) { return r.ultFecha ? escHtml(fmtDate(r.ultFecha)) : '—'; } },
@@ -1299,12 +1296,12 @@ function dVpPintarNota() {
   el.innerHTML =
     '<p><b>Cómo se calcula.</b> Fuente: el informe de ventas que exporta contabilidad, cargado por el administrador (cada carga reemplaza el año completo). ' +
     'Se toma cada línea del informe; las filas «Total …» (subtotales por cliente y vendedor) se omiten.</p>' +
-    '<p><b>Venta neta</b> = facturas (FV) − devoluciones (DMC) − notas crédito (NCCL): la suma de la columna ITotal, igual al «Total general» del Excel. ' +
+    '<p><b>Venta neta</b> = facturas (FV) − devoluciones (DMC). <b>Las notas crédito (NCCL) no se incluyen</b> en ningún indicador: por eso la venta neta no coincide con el «Total general» del informe, que sí las resta. ' +
     'Los porcentajes de participación son sobre la venta neta del período filtrado.</p>' +
     '<p><b>Bonificadas</b>: líneas con valor unitario menor a $' + VentasParcelar.VALOR_UNIT_BONIF + ' (el sistema las factura a $1 o $0). Sus unidades y litros van aparte de lo vendido; su valor casi nulo sí está en la venta neta. ' +
     '<b>Unidades y litros</b> son netos de devoluciones; los litros salen de la columna LITROS (presentación × cantidad), vacía en lo que no se vende por litro.</p>' +
     '<p><b>Clientes con compra</b>: con al menos una factura en el período. <b>Ticket promedio</b> = facturado ÷ número de facturas. <b>Precio prom.</b> = valor facturado ÷ unidades facturadas, sin bonificadas.' +
-    (t.otros ? ' Otros documentos (ni FV, ni DMC, ni NC): ' + dVpMoney(t.otros) + ', incluidos en la venta neta.' : '') + '</p>' +
+    (t.otros ? ' Otros documentos (ni FV, ni DMC, ni notas crédito): ' + dVpMoney(t.otros) + ', incluidos en la venta neta.' : '') + '</p>' +
     '<p>«Fertilización foliar» se unió con «Fertilizante foliar» (son la misma clasificación escrita de dos formas en el informe).</p>' +
     (dVpUltimo.cmp ? dVpNotaCmp(dVpUltimo) : '');
 }
@@ -1312,9 +1309,9 @@ function dVpNotaCmp(u) {
   var y = u.anioAnt, ya = u.anio;
   return '<p><b>Comparación ' + ya + ' contra ' + y + '.</b> Se toman los <b>mismos meses</b> en los dos años y los mismos filtros (vendedor, zona, unidad, clasificación). ' +
     'Sin «Desde / Hasta» elegidos, solo los meses que tienen ventas cargadas en los dos años (hoy ' + escHtml(dVpRangoTxt(u.cmp.filtros)) + ' contra ' + escHtml(dVpRangoTxt(u.cmp.filtrosAnt)) + '). ' +
-    '<b>Var. %</b> = (' + ya + ' − ' + y + ') ÷ ' + y + '; si en ' + y + ' fue cero o negativa no se calcula (—). En devoluciones y notas crédito, subir sale en rojo. ' +
+    '<b>Var. %</b> = (' + ya + ' − ' + y + ') ÷ ' + y + '; si en ' + y + ' fue cero o negativa no se calcula (—). En devoluciones, subir sale en rojo. ' +
     '<b>Acumulado</b>: la venta neta sumada desde el primer mes del rango.</p>' +
-    '<p>Un cliente es <b>nuevo</b> si tiene facturas en ' + ya + ' y ninguna en los mismos meses de ' + y + '; <b>dejó de comprar</b>, al revés; los que solo tienen devoluciones o notas crédito salen «sin facturas». ' +
+    '<p>Un cliente es <b>nuevo</b> si tiene facturas en ' + ya + ' y ninguna en los mismos meses de ' + y + '; <b>dejó de comprar</b>, al revés; los que solo tienen devoluciones salen «sin facturas». ' +
     'Igual con los productos y con vendedores, zonas, unidades y clasificaciones. Los nombres se comparan tal como vienen en los dos informes (sin importar mayúsculas ni espacios de más): ' +
     'si contabilidad escribe distinto un cliente o un producto en cada año, sale como dos. La tabla «Venta neta por vendedor y mes» muestra solo ' + ya + '.</p>';
 }
@@ -1336,7 +1333,7 @@ function dVpExportar() {
     var o = {};
     o[nombreCol] = r.nombre;
     o['Venta neta'] = r0(r.neto); o['% de la venta neta'] = p4(r.pct);
-    o['Facturado'] = r0(r.facturado); o['Devoluciones'] = r0(-r.devol); o['Notas crédito'] = r0(-r.nc);
+    o['Facturado'] = r0(r.facturado); o['Devoluciones'] = r0(-r.devol);
     o['Facturas'] = r.nFacturas; o['Clientes'] = r.clientes;
     o['Unidades vendidas'] = r2(r.unidades); o['Unidades bonificadas'] = r2(r.bonif); o['Litros vendidos'] = r2(r.litros);
     return o;
@@ -1354,22 +1351,22 @@ function dVpExportar() {
     ['Datos cargados', u.carga ? (dVpFechaHora(u.carga.creado_en) + (u.carga.creado_por_nombre ? ' por ' + u.carga.creado_por_nombre : '') + (u.carga.Archivo ? ' · ' + u.carga.Archivo : '')) : ''],
     ['Generado', new Date().toLocaleString('es-CO')],
     [],
-    ['Venta neta', r0(t.neto)], ['Facturado', r0(t.facturado)], ['Devoluciones', r0(-t.devol)], ['Notas crédito', r0(-t.nc)],
-    ['Devoluciones + NC / facturado', p4(t.pctDevol)], ['Facturas', t.nFacturas], ['Ticket promedio', r0(t.ticket)],
+    ['Venta neta', r0(t.neto)], ['Facturado', r0(t.facturado)], ['Devoluciones', r0(-t.devol)],
+    ['Devoluciones / facturado', p4(t.pctDevol)], ['Facturas', t.nFacturas], ['Ticket promedio', r0(t.ticket)],
     ['Clientes con compra', t.clientes], ['Venta neta por cliente', r0(t.netoPorCliente)],
     ['Unidades vendidas (netas)', r2(t.unidades)], ['Unidades bonificadas', r2(t.bonif)], ['Litros vendidos (netos)', r2(t.litros)], ['Litros bonificados', r2(t.litrosBonif)],
     [],
-    ['Venta neta = facturas (FV) − devoluciones (DMC) − notas crédito (NCCL) = suma de ITotal del informe. Bonificada = valor unitario menor a $' + VentasParcelar.VALOR_UNIT_BONIF + '; sus unidades y litros van aparte.']
+    ['Venta neta = facturas (FV) − devoluciones (DMC). Las notas crédito (NCCL) no se incluyen (no coincide con el «Total general» del informe). Bonificada = valor unitario menor a $' + VentasParcelar.VALOR_UNIT_BONIF + '; sus unidades y litros van aparte.']
   ];
   var wsR = XLSX.utils.aoa_to_sheet(resumen);
   wsR['!cols'] = [{ wch: 34 }, { wch: 60 }];
   var porMes = R.porMes.map(function(m) {
     return { 'Mes': m.nombre, 'Facturas': m.nFacturas, 'Clientes': m.clientes, 'Facturado': r0(m.facturado), 'Devoluciones': r0(-m.devol),
-      'Notas crédito': r0(-m.nc), 'Venta neta': r0(m.neto), 'Variación vs. mes anterior': p4(m.varPct),
+      'Venta neta': r0(m.neto), 'Variación vs. mes anterior': p4(m.varPct),
       'Unidades vendidas': r2(m.unidades), 'Unidades bonificadas': r2(m.bonif), 'Litros vendidos': r2(m.litros) };
   });
   porMes.push({ 'Mes': 'TOTAL', 'Facturas': t.nFacturas, 'Clientes': t.clientes, 'Facturado': r0(t.facturado), 'Devoluciones': r0(-t.devol),
-    'Notas crédito': r0(-t.nc), 'Venta neta': r0(t.neto), 'Unidades vendidas': r2(t.unidades), 'Unidades bonificadas': r2(t.bonif), 'Litros vendidos': r2(t.litros) });
+    'Venta neta': r0(t.neto), 'Unidades vendidas': r2(t.unidades), 'Unidades bonificadas': r2(t.bonif), 'Litros vendidos': r2(t.litros) });
   var vendMes = R.porVendedor.map(function(v) {
     var o = { 'Vendedor': v.nombre };
     R.meses.forEach(function(m) { o[VentasParcelar.mesTxt(m)] = r0(v.porMes[m] || 0); });
@@ -1382,13 +1379,13 @@ function dVpExportar() {
   vendMes.push(totV);
   var clientes = R.porCliente.map(function(r) {
     return { 'Cliente': r.nombre, 'Vendedor': r.vendedor, 'Zona': r.zona, 'Facturas': r.nFacturas, 'Facturado': r0(r.facturado),
-      'Devoluciones': r0(-r.devol), 'Notas crédito': r0(-r.nc), 'Venta neta': r0(r.neto), '% de la venta neta': p4(r.pct),
+      'Devoluciones': r0(-r.devol), 'Venta neta': r0(r.neto), '% de la venta neta': p4(r.pct),
       'Última compra': r.ultFecha, 'Meses con compra': r.nMeses, 'Unidades vendidas': r2(r.unidades), 'Litros vendidos': r2(r.litros) };
   });
   var productos = R.porProducto.map(function(r) {
     return { 'Producto': r.nombre, 'Unidad de negocio': r.unidad, 'Clasificación': r.clasif, 'Unidades vendidas': r2(r.unidades),
       'Unidades bonificadas': r2(r.bonif), 'Litros vendidos': r2(r.litros), 'Facturado': r0(r.facturado), 'Devoluciones': r0(-r.devol),
-      'Notas crédito': r0(-r.nc), 'Venta neta': r0(r.neto), '% de la venta neta': p4(r.pct), 'Precio promedio': r0(r.precioProm), 'Clientes': r.clientes };
+      'Venta neta': r0(r.neto), '% de la venta neta': p4(r.pct), 'Precio promedio': r0(r.precioProm), 'Clientes': r.clientes };
   });
   var detalle = R.lineas.map(function(x) {
     return { 'Fecha': x.fecha, 'Documento': x.doc, 'Tipo': x.tipo, 'Vendedor': x.vendedor, 'Cliente': x.cliente, 'Zona': x.zona,
@@ -1434,8 +1431,8 @@ function dVpExportarCmp() {
     return XLSX.utils.json_to_sheet(filas);
   }
   var ind = [
-    ['Venta neta', a.neto, t.neto], ['Facturado', a.facturado, t.facturado], ['Devoluciones', a.devol, t.devol], ['Notas crédito', a.nc, t.nc],
-    ['Devoluciones + notas crédito', a.devol + a.nc, t.devol + t.nc], ['Facturas', a.nFacturas, t.nFacturas], ['Ticket promedio', a.ticket, t.ticket],
+    ['Venta neta', a.neto, t.neto], ['Facturado', a.facturado, t.facturado], ['Devoluciones', a.devol, t.devol],
+    ['Facturas', a.nFacturas, t.nFacturas], ['Ticket promedio', a.ticket, t.ticket],
     ['Clientes con compra', a.clientes, t.clientes], ['Venta neta por cliente', a.netoPorCliente, t.netoPorCliente],
     ['Unidades vendidas (netas)', a.unidades, t.unidades], ['Unidades bonificadas', a.bonif, t.bonif],
     ['Litros vendidos (netos)', a.litros, t.litros], ['Litros bonificados', a.litrosBonif, t.litrosBonif], ['Productos vendidos', a.productos, t.productos]
@@ -1453,9 +1450,9 @@ function dVpExportarCmp() {
     var dec = /Unidades|Litros/.test(x[0]) ? r2 : r0;
     return [x[0], x[1] == null ? '' : dec(x[1]), x[2] == null ? '' : dec(x[2]), x[1] == null || x[2] == null ? '' : dec(x[2] - x[1]), p4(V(x[2], x[1]))];
   })).concat([
-    ['Devoluciones + NC / facturado', p4(a.pctDevol), p4(t.pctDevol)],
+    ['Devoluciones / facturado', p4(a.pctDevol), p4(t.pctDevol)],
     [],
-    ['Mismos meses en los dos años. Variación = (' + ya + ' − ' + y + ') ÷ ' + y + ' (vacía si ' + y + ' es cero o negativo). Venta neta = facturas (FV) − devoluciones (DMC) − notas crédito (NCCL).'],
+    ['Mismos meses en los dos años. Variación = (' + ya + ' − ' + y + ') ÷ ' + y + ' (vacía si ' + y + ' es cero o negativo). Venta neta = facturas (FV) − devoluciones (DMC); las notas crédito (NCCL) no se incluyen.'],
     ['Nuevo = con facturas en ' + ya + ' y ninguna en los mismos meses de ' + y + '; dejó de comprar / sin ventas = al revés. Los nombres se comparan tal como vienen en los informes.']
   ]);
   if (C.faltanAnt.length) resumen.push([y + ' no tiene ventas cargadas en: ' + C.faltanAnt.map(function(m) { return VentasParcelar.mesNombre(m.slice(5)); }).join(', ') + ' (se compara contra cero).']);
@@ -1640,12 +1637,12 @@ function dVpPintarPrevia() {
   h += '<div class="vp-corte"><label for="vp-corte-sel">Cargar hasta (incluido)</label> <select id="vp-corte-sel" onchange="dVpCorteCambio(this.value)">' +
     L.meses.map(function(m) { return '<option value="' + m.mes + '"' + (m.mes === P.corte ? ' selected' : '') + '>' + escHtml(VentasParcelar.mesTxt(m.mes)) + '</option>'; }).join('') +
     '</select>' + (L.meses.length && L.meses[L.meses.length - 1].mes >= hoyMes ? ' <span class="vp-sub">' + escHtml(VentasParcelar.mesTxt(L.meses[L.meses.length - 1].mes)) + ' está en curso: por defecto no se carga.</span>' : '') + '</div>';
-  h += '<div class="vp-info">Se cargarán <b>' + dVpNum(P.incluidas.length, 0) + ' líneas</b> (venta neta <b>' + dVpMoney(sumaInc) + '</b>)' +
+  h += '<div class="vp-info">Se cargarán <b>' + dVpNum(P.incluidas.length, 0) + ' líneas</b> (total del informe <b>' + dVpMoney(sumaInc) + '</b>, con notas crédito; en los indicadores no se incluyen)' +
     (P.omitidas.length ? ' · se omiten ' + dVpNum(P.omitidas.length, 0) + ' línea(s) posteriores al ' + escHtml(fmtDate(VentasParcelar.ultimoDia(P.corte))) : '') + '.</div>';
   var actual = dVp && dVp.cargas.filter(function(c) { return c.Anio === L.anio; })[0];
   h += actual
     ? '<div class="vp-warn">Esto <b>reemplaza</b> las ventas de ' + L.anio + ' cargadas ' + (actual.creado_en ? 'el ' + escHtml(dVpFechaHora(actual.creado_en)) : '') +
-      (actual.creado_por_nombre ? ' por ' + escHtml(actual.creado_por_nombre) : '') + ' (' + dVpNum(actual.Filas, 0) + ' líneas, venta neta ' + dVpMoney(Number(actual.Valor_Neto)) + ').</div>'
+      (actual.creado_por_nombre ? ' por ' + escHtml(actual.creado_por_nombre) : '') + ' (' + dVpNum(actual.Filas, 0) + ' líneas, total del informe ' + dVpMoney(Number(actual.Valor_Neto)) + ').</div>'
     : '<div class="vp-info">Aún no hay ventas de ' + L.anio + ' cargadas.</div>';
   el.innerHTML = h;
   dVpBotonCarga();
@@ -1677,7 +1674,7 @@ async function dVpConfirmarCarga() {
   var res = r.resultado || {};
   document.getElementById('vp-overlay').classList.remove('show');
   dVpPrevia = null;
-  showToast('✅ Ventas de ' + L.anio + ' cargadas: ' + dVpNum(res.filas, 0) + ' líneas · venta neta ' + dVpMoney(Number(res.valor_neto)), '#27ae60', 6000);
+  showToast('✅ Ventas de ' + L.anio + ' cargadas: ' + dVpNum(res.filas, 0) + ' líneas · total del informe ' + dVpMoney(Number(res.valor_neto)) + ' (con notas crédito)', '#27ae60', 6000);
   dVpInvalidar();
   dVpVista.anio = L.anio;
   ['desde', 'hasta', 'vendedor', 'zona', 'unidad', 'clasif'].forEach(function(k) { dVpVista[k] = ''; });
