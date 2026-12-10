@@ -285,6 +285,28 @@
   .vp-corte select { padding: 5px 9px; border: 1px solid #cbd5e0; border-radius: 6px; font-family: inherit; }
   .vp-ayuda { font-size: 0.8rem; color: #4a5568; line-height: 1.5; margin-bottom: 12px; }
   .vp-ayuda li { margin-left: 18px; }
+  /* Comparación entre años */
+  .vp-kpi-cmp { flex-wrap: wrap; }
+  .vp-cmp-ant { color: #718096; font-weight: 600; }
+  .vp-aviso-cmp { color: #7e5109; }
+  .vp-col-cmp { min-width: 92px; }
+  .vp-cmp-tabla th, .vp-cmp-tabla td { padding: 6px 7px; }
+  .vp-cmp-tabla .vp-nombre { max-width: 165px; }
+  .vp-cmp-tabla .vp-nombre.vp-ancho { max-width: 205px; }
+  .vp-est { font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
+  .vp-est-ambos { color: #4a5568; font-weight: 600; }
+  .vp-est-nuevo { color: #1e8449; }
+  .vp-est-perdido { color: #c0392b; }
+  .vp-est-ninguno { color: #a0aec0; }
+  .vp-seg-fila { display: flex; align-items: center; gap: 8px; }
+  .vp-seg-fila .seg-bar { flex: 1; }
+  .vp-seg-anio { font-size: 0.74rem; font-weight: 700; color: #4a5568; width: 34px; margin-bottom: 8px; }
+  .vp-cmp-resumen { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 20px; border-bottom: 1px solid #e2e8f0; }
+  .vp-chipcmp { background: #fff; border: 1px solid #cbd5e0; border-radius: 16px; padding: 5px 12px; font-size: 0.78rem; color: #4a5568; cursor: pointer; font-family: inherit; }
+  .vp-chipcmp:hover { background: #f1f7fc; }
+  .vp-chipcmp.activa { background: #ebf8ff; border-color: #1a5276; box-shadow: inset 0 0 0 1px #1a5276; }
+  .vp-chipcmp-nuevo b { color: #1e8449; }
+  .vp-chipcmp-perdido b { color: #c0392b; }
   @media (max-width: 760px) { #panel-parcelar .mov-toolbar { flex-wrap: wrap; } .vp-dos { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -789,19 +811,21 @@
       </div>
 
       <div class="dash-card" style="margin-bottom:22px">
-        <div class="dash-card-head"><h4>📆 Venta neta por vendedor y mes</h4><div class="sub">millones de pesos · pasa el cursor para ver el valor exacto</div></div>
+        <div class="dash-card-head"><h4>📆 Venta neta por vendedor y mes</h4><div class="sub" id="vp-vendmes-sub">millones de pesos · pasa el cursor para ver el valor exacto</div></div>
         <div class="dash-card-body" style="padding:0;overflow:auto" id="vp-vendmes"></div>
       </div>
 
       <div class="dash-card" style="margin-bottom:22px">
         <div class="dash-card-head"><h4>👥 Clientes</h4><div class="sub" id="vp-cli-sub"></div></div>
-        <div class="rent-controles"><input type="search" class="vp-buscar" id="vp-cli-q" placeholder="Buscar cliente, vendedor o zona…" oninput="dVpPintarClientes()"></div>
+        <div class="rent-controles"><input type="search" class="vp-buscar" id="vp-cli-q" placeholder="Buscar cliente, vendedor o zona…" oninput="dVpPintarClientes()"><select id="vp-cli-estado" class="vp-estado" style="display:none" onchange="dVpEstado('cli', this.value, true)" aria-label="Filtrar clientes por estado"></select></div>
+        <div class="vp-cmp-resumen" id="vp-cli-resumen" style="display:none"></div>
         <div class="dash-card-body vp-scroll" style="padding:0" id="vp-cli"></div>
       </div>
 
       <div class="dash-card" style="margin-bottom:22px">
         <div class="dash-card-head"><h4>📦 Productos</h4><div class="sub" id="vp-prod-sub"></div></div>
-        <div class="rent-controles"><input type="search" class="vp-buscar" id="vp-prod-q" placeholder="Buscar producto, unidad o clasificación…" oninput="dVpPintarProductos()"></div>
+        <div class="rent-controles"><input type="search" class="vp-buscar" id="vp-prod-q" placeholder="Buscar producto, unidad o clasificación…" oninput="dVpPintarProductos()"><select id="vp-prod-estado" class="vp-estado" style="display:none" onchange="dVpEstado('prod', this.value, true)" aria-label="Filtrar productos por estado"></select></div>
+        <div class="vp-cmp-resumen" id="vp-prod-resumen" style="display:none"></div>
         <div class="dash-card-body vp-scroll" style="padding:0" id="vp-prod"></div>
       </div>
 
@@ -849,7 +873,7 @@
 <script src="js/existencias.js?v=20261023a"></script>
 <script src="js/legalizacion-prorrateo.js?v=20261123a"></script>
 <script src="js/rentabilidad.js?v=20261125e"></script>
-<script src="js/ventas-parcelar.js?v=20261207a"></script>
+<script src="js/ventas-parcelar.js?v=20261210a"></script>
 <script src="js/dashboard.js?v=20261207a"></script>
 </body>
 </html>

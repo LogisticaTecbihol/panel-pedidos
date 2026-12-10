@@ -1170,6 +1170,47 @@ y cliente vacíos de la fila anterior; calcula Litros (presentación × cantidad
   escapado, lectura caída y reintento; usuario con permiso (ve todo, sin «Cargar Excel», la base le rechaza la carga), usuario sin permiso (sin pestaña, 0 filas); 1366 px y 375 px sin desborde de la pestaña.
 - **No se probó** con un usuario real ni la carga contra el Supabase real (la hará el administrador con el botón).
 
+### Indicadores PARCELAR: comparación entre años (2026-12-10)
+
+Pedido 2026-12-10: comparar 2025 contra 2026. **Sin migración**: los dos años ya estaban cargados (2025 completo, 3.628 líneas, cargado el 2026-12-10; 2026 enero–noviembre, 2.889 líneas). Decisiones del usuario:
+- Va en la **misma vista**: selector «Comparar con» junto a «Año». Por defecto está en «Sin comparar», y entonces todo queda como antes (mismo Excel, mismas tablas).
+- Solo se compara contra un año **anterior** cargado. Con 2025 elegido, el selector sale deshabilitado.
+- **Mismos meses** en los dos años, por número de mes, con los mismos filtros. Sin «Desde / Hasta» elegidos se usan los meses con ventas en los dos años (`VentasParcelar.rangoComun`); hoy, enero–noviembre contra enero–noviembre.
+  Si el rango elegido incluye meses sin datos en el año anterior, el encabezado y el Excel lo avisan: esos meses se comparan contra cero.
+- **Vendedores se comparan igual**, aunque solo 2 de los 10 vendieron los dos años. Los demás salen «Nuevo en 2026» o «Sin ventas en 2026».
+- Clientes y productos: **tabla completa** con estado y filtro.
+
+**Cálculo** (`VentasParcelar.comparar`, módulo puro de `js/ventas-parcelar.js`): llama a `calcular` para cada año y cruza por clave las listas de mes, vendedor, zona, unidad, clasificación, cliente y producto (`cruzar`). La clave es la misma de siempre: nombre en mayúsculas y sin espacios de más.
+- **Estado**: «ambos» = con facturas (FV) en los dos años; «nuevo» = solo en el año elegido; «perdido» = solo en el anterior; «ninguno» = solo devoluciones o notas crédito. Así coincide con «Clientes con compra». Entre los «ambos», `tendencia` dice si crecieron o cayeron.
+- **Var. %** = (actual − anterior) ÷ anterior. Si el anterior es cero o negativo no se calcula (`variacion` devuelve null) y se muestra «—».
+- **Filtros**: comparando, ofrecen lo de los dos años (`unirOpciones`), así que se puede elegir un vendedor que solo vendió en 2025. El clic en una fila filtra los dos años.
+
+**Pantalla** (`dVpPintar*Cmp`):
+- Tarjetas con el valor del año elegido y «▼ 21,3 % vs. 2025: $1.711 M». En devoluciones y notas crédito, subir sale en rojo.
+- Mes a mes: barras de los dos años (gris = el anterior) y tabla con facturado, venta neta, diferencia, variación, **acumulado** y clientes.
+- Vendedor, zona, unidad y clasificación en millones, con barras a la misma escala. Unidad de negocio lleva además la barra de mezcla de cada año.
+- Clientes y productos: chips de resumen clicables (los dos años / crecieron / cayeron / nuevos / dejaron de comprar) y selector de estado. Las tablas comparativas llevan la clase `vp-cmp-tabla` (menos relleno) para caber a 1366 px.
+- «Venta neta por vendedor y mes» sigue mostrando solo el año elegido y lo dice en su subtítulo.
+- Excel `indicadores_PARCELAR_2026_vs_2025_<fecha>.xlsx` (`dVpExportarCmp`): las mismas 10 hojas con columnas de los dos años. «Detalle» trae las líneas de los dos años con la columna Año.
+
+**Cifras al 2026-12-10, enero–noviembre**:
+
+| | 2025 | 2026 | Variación |
+|---|---|---|---|
+| Venta neta | $1.711.142.544 | $1.347.014.801 | −21,3 % |
+| Facturado | $1.957.264.214 | $1.550.814.842 | −20,8 % |
+| Clientes con compra | 155 | 116 | −25,2 % |
+
+- Clientes: 71 compraron los dos años (27 crecieron, 43 cayeron), 45 son nuevos ($521 M), 84 dejaron de comprar (tenían $275 M en 2025) y 10 tienen solo devoluciones o notas crédito.
+- Productos: 101 se vendieron los dos años, 25 son nuevos y 41 no tuvieron ventas en 2026.
+
+**Probado** con el arnés de navegador (`dashboard.html` real con Supabase simulado), sembrado con los **dos Excel reales** por la misma lectura de la carga (`leerLibro` + `aplicarCorte`). Las cargas quedaron idénticas a producción.
+- Cifras contra SQL independiente sobre la base real: las 6 tarjetas de cada año, los 11 meses, el acumulado, las sumas de cada tabla, los conteos de estado de clientes y productos y los clientes que más cayeron.
+- 63 comprobaciones de comportamiento: selector, filtro por un vendedor que solo vendió en 2025, chips y selector de estado, búsqueda, orden, rango de meses y su acumulado, «Limpiar», quitar la comparación (vista y Excel de siempre), año 2025 sin año anterior, el Excel comparativo (10 hojas y totales), meses faltantes en 2025 (rango común y aviso), falla de lectura y reintento, usuario de solo consulta, escape de HTML, 1366 px y 375 px sin desborde de la pestaña.
+- La página tiene un desborde horizontal por la barra de navegación, también en «Resumen general»: es anterior a este cambio.
+
+**No se probó** con un usuario real contra el Supabase real.
+
 ## Ingresos: Contabilidad ve también los ingresos de su empresa ORIGEN
 
 Caso 2026-11-25 (Sharon Bajonero, contabilidad GREEN/IAS): no veía en `ingresos.html` el ingreso RESO-RE-0082 (Empresa_Origen GREEN, Empresa_Destino RESO, reenvase de la planta Mosquera). La política
