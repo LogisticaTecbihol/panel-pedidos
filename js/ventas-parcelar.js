@@ -243,6 +243,39 @@ var VentasParcelar = (function() {
   // ── Cálculo ──
   function dim(s) { var v = may(s); return v || SIN_DATO; }
 
+  // Presentación leída del NOMBRE del producto (pedido 2026-12-10): el informe solo trae litros, y no en todos los productos.
+  // Devuelve { u: 'L' | 'KG', v: cantidad por unidad vendida } o null. Toma la ÚLTIMA medida del nombre (la presentación va al final:
+  // «CONTRA 200 SC X 200 CC» → 0,2 L). Litros: «X LITRO», «X LT», «X 20 LITROS», «X 20 L», «X 500 ML», «X 250 CC», «X GALON» = 4 L
+  // (como trae el informe). Kilos: «X KILO», «X 25 KG», «X 25 KILOS», «X 25 KLS», «X 500 GR», «X 50 G», «X K» al final, «LIBRA» = 0,5 kg.
+  // Sin número, «L», «ML», «CC», «GR» y «G» no cuentan (p. ej. «ESAM*L»).
+  var RE_MEDIDA = /(?:^|[^A-Z0-9])(?:(\d+(?:[.,]\d+)?)\s*)?(LITROS|LITRO|LTS|LT|L|ML|CC|GALONES|GALON|KILOS|KILO|KLS|KL|KG|K|GRAMOS|GRAMO|GRS|GR|G|LIBRAS|LIBRA)(?![A-Z0-9])/g;
+  var _medidaCache = {};
+  function medidaNombre(nombre) {
+    var k = may(nombre);
+    if (Object.prototype.hasOwnProperty.call(_medidaCache, k)) return _medidaCache[k];
+    var s = sinTildes(k)
+      .replace(/([A-Z])X(?=\d|LITRO|LT\b|KILO|KG\b)/g, '$1 X ')     // «MOLUSKILLX250CC» → «MOLUSKILL X 250CC»
+      .replace(/(^|[^A-Z0-9])X(?=[A-Z0-9])/g, '$1X ')               // «X50GR», «XLT» → «X 50GR», «X LT»
+      .replace(/(\d)([A-Z])/g, '$1 $2');                           // «50GR» → «50 GR»
+    var m, ult = null;
+    RE_MEDIDA.lastIndex = 0;
+    while ((m = RE_MEDIDA.exec(s))) {
+      var n = m[1] == null ? null : Number(m[1].replace(',', '.')), u = m[2];
+      var r = null;
+      if (/^(LITROS|LITRO|LTS|LT)$/.test(u)) r = { u: 'L', v: n == null ? 1 : n };
+      else if (u === 'L') r = n == null ? null : { u: 'L', v: n };
+      else if (u === 'ML' || u === 'CC') r = n == null ? null : { u: 'L', v: n / 1000 };
+      else if (u === 'GALON' || u === 'GALONES') r = { u: 'L', v: 4 };
+      else if (/^(KILOS|KILO|KLS|KL|KG)$/.test(u)) r = { u: 'KG', v: n == null ? 1 : n };
+      else if (u === 'K') r = n == null && /(^|[^A-Z0-9])X\s*$/.test(s.slice(0, m.index + m[0].length - 1)) ? { u: 'KG', v: 1 } : (n != null ? { u: 'KG', v: n } : null);
+      else if (/^(GRAMOS|GRAMO|GRS|GR|G)$/.test(u)) r = n == null ? null : { u: 'KG', v: n / 1000 };
+      else if (u === 'LIBRA' || u === 'LIBRAS') r = { u: 'KG', v: 0.5 };
+      if (r && r.v > 0) ult = r;
+    }
+    _medidaCache[k] = ult;
+    return ult;
+  }
+
   // Filas de la base → filas listas para sumar (una vez por año).
   function preparar(filas) {
     return (filas || []).map(function(r) {
@@ -260,6 +293,13 @@ var VentasParcelar = (function() {
         litros: r.Litros == null || r.Litros === '' ? 0 : (Number(r.Litros) || 0),
         bonif: (clase === 'fv' || clase === 'dev') && cant !== 0 && Math.abs(valor) < VALOR_UNIT_BONIF * Math.abs(cant)
       };
+    }).map(function(x) {
+      // Litros y kilos para el resumen por línea: los litros del informe y, si no trae, la presentación del nombre.
+      var med = medidaNombre(x.producto);
+      x.med = x.litros ? 'L' : (med ? med.u : '');
+      x.litrosT = x.litros ? x.litros : (med && med.u === 'L' ? x.cant * med.v : 0);
+      x.kilos = !x.litros && med && med.u === 'KG' ? x.cant * med.v : 0;
+      return x;
     // Las notas crédito no entran en los indicadores (2026-12-10): en el informe no traen cantidad ni litros, solo valor.
     }).filter(function(x) { return /^\d{4}-\d{2}-\d{2}$/.test(x.fecha) && x.clase !== 'nc'; });
   }
@@ -279,7 +319,8 @@ var VentasParcelar = (function() {
 
   function nuevo() {
     return { facturado: 0, devol: 0, nc: 0, otros: 0, neto: 0, docsFV: {}, docsDev: {}, docsNC: {}, clientes: {}, productos: {},
-      unidades: 0, bonif: 0, litros: 0, litrosBonif: 0, lineas: 0, undFV: 0, valFV: 0, ultFecha: '', meses: {} };
+      unidades: 0, bonif: 0, litros: 0, litrosBonif: 0, lineas: 0, undFV: 0, valFV: 0, ultFecha: '', meses: {},
+      litrosT: 0, kilos: 0, netoSinMed: 0 };
   }
   function sumar(a, x) {
     a.lineas++;
@@ -297,7 +338,8 @@ var VentasParcelar = (function() {
       a.otros += x.valor;
     }
     if (x.bonif) { a.bonif += x.cant; a.litrosBonif += x.litros; }
-    else { a.unidades += x.cant; a.litros += x.litros; }
+    else { a.unidades += x.cant; a.litros += x.litros; a.litrosT += x.litrosT || 0; a.kilos += x.kilos || 0; }
+    if (!x.med) a.netoSinMed += x.valor;
   }
   function r6(v) { return Math.round(v * 1e6) / 1e6; }   // evita 0,30000000000000004 en litros
   function cerrar(a, totalNeto) {
@@ -307,6 +349,7 @@ var VentasParcelar = (function() {
       nFacturas: nF, nDev: Object.keys(a.docsDev).length, nNC: Object.keys(a.docsNC).length,
       clientes: nCli, productos: Object.keys(a.productos).length,
       unidades: r6(a.unidades), bonif: r6(a.bonif), litros: r6(a.litros), litrosBonif: r6(a.litrosBonif), lineas: a.lineas,
+      litrosT: r6(a.litrosT), kilos: r6(a.kilos), netoSinMed: a.netoSinMed,
       ticket: nF ? a.facturado / nF : null,
       pctDevol: a.facturado > 0 ? a.devol / a.facturado : null,
       pct: totalNeto ? a.neto / totalNeto : null,
@@ -521,6 +564,42 @@ var VentasParcelar = (function() {
     };
   }
 
+  // Resumen «por línea» (clasificación) de las filas de la tabla de productos, con los filtros de la tabla ya aplicados
+  // (pedido 2026-12-10). Sirve con las filas de calcular().porProducto y con las de comparar().porProducto (r.act / r.ant).
+  // Cada grupo: { clave, nombre, productos, act: { neto, litros, kilos, sinMed, productos, pct }, ant (o null), varNeto, varLitros, varKilos }.
+  // pct = participación en la venta neta de las filas recibidas (los grupos suman 100 %).
+  function resumenLinea(filas) {
+    var cmp = (filas || []).some(function(r) { return Object.prototype.hasOwnProperty.call(r, 'act'); });
+    function vacio() { return { neto: 0, litros: 0, kilos: 0, sinMed: 0, productos: 0, pct: null }; }
+    function suma(o, c) { if (!c) return; o.neto += c.neto; o.litros += c.litrosT || 0; o.kilos += c.kilos || 0; o.sinMed += c.netoSinMed || 0; o.productos++; }
+    var m = {}, out = [], tot = { act: vacio(), ant: cmp ? vacio() : null, productos: 0 };
+    (filas || []).forEach(function(r) {
+      var k = r.clasif || SIN_DATO, g = m[k];
+      if (!g) { g = m[k] = { clave: k, nombre: k, productos: 0, act: vacio(), ant: cmp ? vacio() : null }; out.push(g); }
+      var a = cmp ? r.act : r, b = cmp ? r.ant : null;
+      g.productos++; tot.productos++;
+      suma(g.act, a); suma(tot.act, a);
+      if (cmp) { suma(g.ant, b); suma(tot.ant, b); }
+    });
+    function cierra(g) {
+      [['act', tot.act], ['ant', tot.ant]].forEach(function(p) {
+        var o = g[p[0]];
+        if (!o || !p[1]) return;
+        o.litros = r6(o.litros); o.kilos = r6(o.kilos);
+        o.pct = p[1].neto ? o.neto / p[1].neto : null;
+      });
+      g.varNeto = g.ant ? variacion(g.act.neto, g.ant.neto) : null;
+      g.varLitros = g.ant ? variacion(g.act.litros, g.ant.litros) : null;
+      g.varKilos = g.ant ? variacion(g.act.kilos, g.ant.kilos) : null;
+      return g;
+    }
+    out.forEach(cierra);
+    out.sort(function(x, y) {
+      return y.act.neto - x.act.neto || (y.ant ? y.ant.neto : 0) - (x.ant ? x.ant.neto : 0) || sinTildes(x.nombre).localeCompare(sinTildes(y.nombre), 'es');
+    });
+    return { comparando: cmp, grupos: out, total: cierra({ clave: '', nombre: 'TOTAL', productos: tot.productos, act: tot.act, ant: tot.ant }) };
+  }
+
   return {
     VALOR_UNIT_BONIF: VALOR_UNIT_BONIF, SIN_DATO: SIN_DATO, ALIAS_CLASIF: ALIAS_CLASIF,
     txt: txt, may: may, claveCol: claveCol, sinTildes: sinTildes, mesTxt: mesTxt, mesCorto: mesCorto, ultimoDia: ultimoDia,
@@ -528,7 +607,7 @@ var VentasParcelar = (function() {
     leerHoja: leerHoja, leerLibro: leerLibro, corteSugerido: corteSugerido, aplicarCorte: aplicarCorte,
     preparar: preparar, opciones: opciones, calcular: calcular,
     variacion: variacion, mesEnAnio: mesEnAnio, mesNombre: mesNombre, rangoComun: rangoComun, unirOpciones: unirOpciones,
-    cruzar: cruzar, resumenCruce: resumenCruce, comparar: comparar
+    cruzar: cruzar, resumenCruce: resumenCruce, comparar: comparar, medidaNombre: medidaNombre, resumenLinea: resumenLinea
   };
 })();
 
@@ -552,7 +631,8 @@ var dVpBuildTok = 0;          // el último repintado gana
 var dVpUltimo = null;         // { res, carga, anio, opciones, cmp, cargaAnt } — lo último mostrado (lo que exporta el botón)
 // comparar: año anterior con el que se compara (0 = sin comparar). cliEst / prodEst: filtro por estado en la comparación.
 var dVpVista = { anio: 0, comparar: 0, desde: '', hasta: '', vendedor: '', zona: '', unidad: '', clasif: '',
-  ordCli: 'neto', dirCli: -1, ordProd: 'neto', dirProd: -1, cliEst: '', prodEst: '' };
+  ordCli: 'neto', dirCli: -1, ordProd: 'neto', dirProd: -1, cliEst: '', prodEst: '',
+  prodCol: {} };   // filtros por columna de la tabla de productos (tipo Excel): campo → [valores marcados]
 var DVP_COLOR_ANT = '#a0aec0';   // el año con el que se compara (gris)
 var dVpPrevia = null;         // lectura del Excel que se está por cargar
 var dVpCargando = false;
@@ -805,18 +885,20 @@ function dVpFiltro(campo, valor) {
 }
 function dVpLimpiar() {
   ['desde', 'hasta', 'vendedor', 'zona', 'unidad', 'clasif'].forEach(function(k) { dVpVista[k] = ''; });
+  dVpVista.prodCol = {}; dVpColFilCerrar();
   dVpCalcularYPintar();
 }
 function dVpCambiarAnio(a) {
   dVpVista.anio = Number(a) || 0;
   ['desde', 'hasta', 'vendedor', 'zona', 'unidad', 'clasif'].forEach(function(k) { dVpVista[k] = ''; });
   if (dVpVista.comparar >= dVpVista.anio) dVpVista.comparar = 0;   // solo contra un año anterior
+  dVpVista.prodCol = {}; dVpColFilCerrar();
   buildVentasParcelarDash();
 }
 // Activa o quita la comparación. Los filtros se conservan (el rango sin elegir pasa a los meses comunes).
 function dVpCambiarComparar(a) {
   dVpVista.comparar = Number(a) || 0;
-  dVpVista.cliEst = ''; dVpVista.prodEst = '';
+  dVpVista.cliEst = ''; dVpVista.prodEst = ''; dVpVista.prodCol = {}; dVpColFilCerrar();
   buildVentasParcelarDash();
 }
 // Clic en una fila de vendedor / zona / unidad / clasificación: filtra por ella (otro clic la suelta).
@@ -970,7 +1052,15 @@ function dVpTabla(cols, filas, pie, opts) {
     var cls = (c.cls || '') + (c.k && opts.orden ? ' vp-th' : '');
     var flecha = c.k && opts.orden && opts.orden.k === c.k ? (opts.orden.dir < 0 ? ' ▼' : ' ▲') : '';
     var on = c.k && opts.onSort ? ' onclick="' + opts.onSort + '(\'' + c.k + '\')" title="Ordenar"' : '';
-    return '<th class="' + cls + '"' + on + '>' + c.t + flecha + '</th>';
+    var fil = '';
+    if (c.fil && opts.colFil) {
+      var act = !!(dVpVista[DVP_COLFIL[opts.colFil].estado] || {})[c.fil];
+      fil = ' <button type="button" class="vp-colfil-btn' + (act ? ' activo' : '') + '" data-tabla="' + opts.colFil + '" data-campo="' + c.fil + '"' +
+        ' onclick="event.stopPropagation(); dVpColFilAbrir(\'' + opts.colFil + '\', \'' + c.fil + '\', this)"' +
+        ' title="' + (act ? 'Filtro activo: cambiar o quitar' : 'Filtrar esta columna') + '" aria-label="Filtrar ' + escHtml(String(c.t).replace(/<[^>]*>/g, '')) + '"' +
+        ' aria-haspopup="dialog">' + (act ? '⏷' : '▾') + '</button>';
+    }
+    return '<th class="' + cls + '"' + on + '>' + c.t + flecha + fil + '</th>';
   }).join('') + '</tr></thead>';
   var clsT = 'mini-table vp-table' + (opts.cls ? ' ' + opts.cls : '');
   if (!filas.length) {
@@ -1219,14 +1309,18 @@ function dVpPintarProductosCmp(el) {
   if (DVP_COLS_CMP_PROD.indexOf(dVpVista.ordProd) < 0) { dVpVista.ordProd = 'neto'; dVpVista.dirProd = -1; }
   dVpPintarEstados('prod');
   var q = (document.getElementById('vp-prod-q') || {}).value || '';
-  var base = dVpFiltroEstado(c.porProducto, dVpVista.prodEst);
-  var lista = dVpOrdenarLista(dVpBuscar(base, q, ['nombre', 'unidad', 'clasif']), dVpVista.ordProd, dVpVista.dirProd);
+  var base = dVpBuscar(dVpFiltroEstado(c.porProducto, dVpVista.prodEst), q, ['nombre', 'unidad', 'clasif']);
+  dVpProdBase = base;
+  var filtrada = dVpColFilAplicar(base, dVpVista.prodCol);
+  var hayCol = dVpColFilHay('prod');
+  dVpPintarLinea(filtrada, !!(q || dVpVista.prodEst || hayCol), { act: c.act.total.neto, ant: c.ant.total.neto, anioAct: ya, anioAnt: y });
+  var lista = dVpOrdenarLista(filtrada, dVpVista.ordProd, dVpVista.dirProd);
   var sub = document.getElementById('vp-prod-sub');
-  if (sub) sub.textContent = (q || dVpVista.prodEst ? lista.length + ' de ' : '') + c.porProducto.length + ' producto(s) en ' + y + ' o ' + ya;
+  if (sub) sub.textContent = (q || dVpVista.prodEst || hayCol ? lista.length + ' de ' : '') + c.porProducto.length + ' producto(s) en ' + y + ' o ' + ya;
   var cols = [
-    { t: 'Producto', k: 'nombre', f: function(r) { return '<span class="vp-nombre vp-ancho" title="' + escHtml(r.nombre) + '">' + escHtml(r.nombre) + '</span>'; } },
-    { t: 'Unidad', k: 'unidad', f: function(r) { return escHtml(r.unidad); } },
-    { t: 'Clasificación', k: 'clasif', f: function(r) { return escHtml(r.clasif); } },
+    { t: 'Producto', k: 'nombre', fil: 'nombre', f: function(r) { return '<span class="vp-nombre vp-ancho" title="' + escHtml(r.nombre) + '">' + escHtml(r.nombre) + '</span>'; } },
+    { t: 'Unidad', k: 'unidad', fil: 'unidad', f: function(r) { return escHtml(r.unidad); } },
+    { t: 'Clasificación', k: 'clasif', fil: 'clasif', f: function(r) { return escHtml(r.clasif); } },
     { t: 'Und. ' + y, k: 'undAnt', cls: 'num', f: function(r) { return r.ant ? dVpNum(r.undAnt, 0) : '—'; } },
     { t: 'Und. ' + ya, k: 'unidades', cls: 'num', f: function(r) { return r.act ? dVpNum(r.unidades, 0) : '—'; } },
     { t: 'Var. und.', k: 'varUnd', cls: 'num', f: function(r) { return dVpVarHtml(r.varUnd); } },
@@ -1234,9 +1328,10 @@ function dVpPintarProductosCmp(el) {
     { t: 'Venta neta ' + ya, k: 'neto', cls: 'num', f: function(r) { return '<b>' + (r.act ? dVpMoney(r.neto) : '—') + '</b>'; } },
     { t: 'Diferencia', k: 'dif', cls: 'num', f: function(r) { return dVpDifHtml(r.dif, dVpMoney); } },
     { t: 'Var. %', k: 'var', cls: 'num', f: function(r) { return dVpVarHtml(r.var); } },
-    { t: 'Estado', k: 'estado', f: function(r) { return dVpEstHtml(r, ya, DVP_EST_TXT_PROD); } }
+    { t: 'Estado', k: 'estado', fil: 'estado', f: function(r) { return dVpEstHtml(r, ya, DVP_EST_TXT_PROD); } }
   ];
-  el.innerHTML = dVpTabla(cols, lista, null, { orden: { k: dVpVista.ordProd, dir: dVpVista.dirProd }, onSort: 'dVpOrdenProd', cls: 'vp-cmp-tabla' });
+  el.innerHTML = dVpTabla(cols, lista, null, { orden: { k: dVpVista.ordProd, dir: dVpVista.dirProd }, onSort: 'dVpOrdenProd', cls: 'vp-cmp-tabla', colFil: 'prod' });
+  dVpColFilBoton('prod');
 }
 
 function dVpPintarClientes() {
@@ -1271,13 +1366,18 @@ function dVpPintarProductos() {
   dVpPintarEstados('prod');
   if (DVP_COLS_PROD.indexOf(dVpVista.ordProd) < 0) { dVpVista.ordProd = 'neto'; dVpVista.dirProd = -1; }
   var q = (document.getElementById('vp-prod-q') || {}).value || '';
-  var lista = dVpOrdenarLista(dVpBuscar(u.res.porProducto, q, ['nombre', 'unidad', 'clasif']), dVpVista.ordProd, dVpVista.dirProd);
+  var base = dVpBuscar(u.res.porProducto, q, ['nombre', 'unidad', 'clasif']);
+  dVpProdBase = base;
+  var filtrada = dVpColFilAplicar(base, dVpVista.prodCol);
+  var hayCol = dVpColFilHay('prod');
+  dVpPintarLinea(filtrada, !!(q || hayCol), { act: u.res.total.neto, anioAct: u.anio });
+  var lista = dVpOrdenarLista(filtrada, dVpVista.ordProd, dVpVista.dirProd);
   var sub = document.getElementById('vp-prod-sub');
-  if (sub) sub.textContent = (q ? lista.length + ' de ' : '') + u.res.porProducto.length + ' producto(s)';
+  if (sub) sub.textContent = (q || hayCol ? lista.length + ' de ' : '') + u.res.porProducto.length + ' producto(s)';
   var cols = [
-    { t: 'Producto', k: 'nombre', f: function(r) { return '<span class="vp-nombre vp-ancho" title="' + escHtml(r.nombre) + '">' + escHtml(r.nombre) + '</span>'; } },
-    { t: 'Unidad', k: 'unidad', f: function(r) { return escHtml(r.unidad); } },
-    { t: 'Clasificación', k: 'clasif', f: function(r) { return escHtml(r.clasif); } },
+    { t: 'Producto', k: 'nombre', fil: 'nombre', f: function(r) { return '<span class="vp-nombre vp-ancho" title="' + escHtml(r.nombre) + '">' + escHtml(r.nombre) + '</span>'; } },
+    { t: 'Unidad', k: 'unidad', fil: 'unidad', f: function(r) { return escHtml(r.unidad); } },
+    { t: 'Clasificación', k: 'clasif', fil: 'clasif', f: function(r) { return escHtml(r.clasif); } },
     { t: 'Und. vendidas', k: 'unidades', cls: 'num', f: function(r) { return dVpNum(r.unidades, 0); } },
     { t: 'Und. bonificadas', k: 'bonif', cls: 'num', f: function(r) { return r.bonif ? dVpNum(r.bonif, 0) : '—'; } },
     { t: 'Litros', k: 'litros', cls: 'num', f: function(r) { return r.litros ? dVpNum(r.litros, 2) : '—'; } },
@@ -1286,8 +1386,259 @@ function dVpPintarProductos() {
     { t: 'Precio prom.', k: 'precioProm', cls: 'num', f: function(r) { return r.precioProm == null ? '—' : dVpMoney(r.precioProm); } },
     { t: 'Clientes', k: 'clientes', cls: 'num', f: function(r) { return dVpNum(r.clientes, 0); } }
   ];
-  el.innerHTML = dVpTabla(cols, lista, null, { orden: { k: dVpVista.ordProd, dir: dVpVista.dirProd }, onSort: 'dVpOrdenProd' });
+  el.innerHTML = dVpTabla(cols, lista, null, { orden: { k: dVpVista.ordProd, dir: dVpVista.dirProd }, onSort: 'dVpOrdenProd', colFil: 'prod' });
+  dVpColFilBoton('prod');
 }
+
+// ── Filtros por columna tipo Excel (tabla de productos; pedido 2026-12-10) ──
+// Un botón ▾ en Producto, Unidad, Clasificación y Estado abre una lista con casillas. Filtran SOLO la tabla (y su resumen por línea).
+// Los valores que ofrece cada lista salen de las filas que dejan pasar la búsqueda, el estado y los filtros de las OTRAS columnas.
+var DVP_COLFIL = {
+  prod: { estado: 'prodCol', base: function() { return dVpProdBase || []; }, repintar: function() { dVpPintarProductos(); },
+    titulos: { nombre: 'Producto', unidad: 'Unidad', clasif: 'Clasificación', estado: 'Estado' } }
+};
+var dVpProdBase = null;        // filas de productos tras la búsqueda y el estado, antes de los filtros de columna
+var dVpColFil = null;          // lista abierta: { tabla, campo, vals: [{ v, n, on }], q, btn }
+function dVpColValor(campo, r) {
+  if (campo === 'estado') {
+    var t = DVP_EST_TXT_PROD[r.estado] || '';
+    return (r.estado === 'nuevo' || r.estado === 'perdido') && dVpUltimo ? t + ' en ' + dVpUltimo.anio : t;
+  }
+  return String(r[campo] == null ? '' : r[campo]);
+}
+function dVpColFilAplicar(lista, filtros, excepto) {
+  var ks = Object.keys(filtros || {}).filter(function(k) { return k !== excepto && Array.isArray(filtros[k]); });
+  if (!ks.length) return lista;
+  var sets = ks.map(function(k) { var o = {}; filtros[k].forEach(function(v) { o[v] = 1; }); return o; });
+  return lista.filter(function(r) { return ks.every(function(k, i) { return sets[i][dVpColValor(k, r)] === 1; }); });
+}
+function dVpColFilHay(tabla) {
+  var f = dVpVista[DVP_COLFIL[tabla].estado] || {};
+  return Object.keys(f).some(function(k) { return Array.isArray(f[k]); });
+}
+// Botón «Quitar filtros de columnas» de la barra de la tabla.
+function dVpColFilBoton(tabla) {
+  var b = document.getElementById('vp-' + tabla + '-colfil-limpiar');
+  if (b) b.style.display = dVpColFilHay(tabla) ? '' : 'none';
+}
+function dVpColFilQuitarTodo(tabla) {
+  dVpVista[DVP_COLFIL[tabla].estado] = {};
+  dVpColFilCerrar();
+  DVP_COLFIL[tabla].repintar();
+}
+function dVpColFilCerrar() {
+  var p = document.getElementById('vp-colfil-pop');
+  if (p) p.remove();
+  var btn = dVpColFil && dVpColFil.btn;
+  dVpColFil = null;
+  document.removeEventListener('mousedown', dVpColFilFuera, true);
+  document.removeEventListener('keydown', dVpColFilTecla, true);
+  window.removeEventListener('resize', dVpColFilCerrar);
+  window.removeEventListener('scroll', dVpColFilScroll, true);
+  return btn;
+}
+function dVpColFilFuera(e) {
+  var p = document.getElementById('vp-colfil-pop');
+  if (p && !p.contains(e.target) && !(e.target.closest && e.target.closest('.vp-colfil-btn'))) dVpColFilCerrar();
+}
+function dVpColFilTecla(e) {
+  if (e.key === 'Escape') { e.preventDefault(); var b = dVpColFilCerrar(); if (b && document.body.contains(b)) b.focus(); }
+}
+function dVpColFilScroll(e) {
+  var p = document.getElementById('vp-colfil-pop');
+  if (p && e.target !== p && !(e.target.nodeType === 1 && p.contains(e.target))) dVpColFilCerrar();
+}
+function dVpColFilAbrir(tabla, campo, btn) {
+  if (dVpColFil && dVpColFil.tabla === tabla && dVpColFil.campo === campo) { dVpColFilCerrar(); return; }
+  dVpColFilCerrar();
+  var cfg = DVP_COLFIL[tabla], filtros = dVpVista[cfg.estado] || {}, sel = Array.isArray(filtros[campo]) ? filtros[campo] : null;
+  var cnt = {};
+  dVpColFilAplicar(cfg.base(), filtros, campo).forEach(function(r) { var v = dVpColValor(campo, r); cnt[v] = (cnt[v] || 0) + 1; });
+  (sel || []).forEach(function(v) { if (!(v in cnt)) cnt[v] = 0; });   // lo marcado que ya no aparece se sigue viendo (con 0)
+  var vals = Object.keys(cnt).sort(function(a, b) {
+    return VentasParcelar.sinTildes(a).localeCompare(VentasParcelar.sinTildes(b), 'es');
+  }).map(function(v) { return { v: v, n: cnt[v], on: !sel || sel.indexOf(v) >= 0 }; });
+  dVpColFil = { tabla: tabla, campo: campo, vals: vals, q: '', btn: btn };
+  var tit = cfg.titulos[campo] || campo;
+  var pop = document.createElement('div');
+  pop.id = 'vp-colfil-pop'; pop.className = 'vp-colfil-pop';
+  pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Filtrar por ' + tit);
+  pop.innerHTML =
+    '<div class="vp-colfil-tit">Filtrar por <b>' + escHtml(tit) + '</b></div>' +
+    '<input type="search" class="vp-colfil-q" id="vp-colfil-q" placeholder="Buscar…" aria-label="Buscar en la lista" oninput="dVpColFilBuscar(this.value)"' +
+    ' onkeydown="if (event.key === \'Enter\') { event.preventDefault(); dVpColFilAceptar(); }">' +
+    '<label class="vp-colfil-item vp-colfil-todo"><input type="checkbox" id="vp-colfil-todo" onchange="dVpColFilTodo(this.checked)"> <span>(Seleccionar todo)</span></label>' +
+    '<div class="vp-colfil-lista" id="vp-colfil-lista">' + vals.map(function(o, i) {
+      return '<label class="vp-colfil-item" data-i="' + i + '"><input type="checkbox" data-i="' + i + '"' + (o.on ? ' checked' : '') +
+        ' onchange="dVpColFilMarcar(' + i + ', this.checked)"> <span class="vp-colfil-v">' + (o.v ? escHtml(o.v) : '<i>(vacío)</i>') + '</span>' +
+        '<span class="vp-colfil-n">' + o.n + '</span></label>';
+    }).join('') + '<div class="vp-colfil-nada" id="vp-colfil-nada" style="display:none">Nada coincide</div></div>' +
+    '<div class="vp-colfil-acc">' +
+      (sel ? '<button type="button" class="vp-colfil-quitar" onclick="dVpColFilQuitar()">Quitar filtro</button>' : '<span></span>') +
+      '<span class="vp-colfil-der"><button type="button" class="vp-colfil-cancel" onclick="dVpColFilCerrar()">Cancelar</button>' +
+      '<button type="button" class="vp-colfil-ok" id="vp-colfil-ok" onclick="dVpColFilAceptar()">Aceptar</button></span></div>';
+  document.body.appendChild(pop);
+  // La parte VISIBLE de la pantalla: en el celular esta página es más ancha que la pantalla (la barra de navegación desborda) y el área
+  // de diseño crece; getBoundingClientRect y position:fixed van en esas coordenadas, y lo visible es el visualViewport dentro de ella.
+  var vv = window.visualViewport;
+  var x0 = vv ? vv.offsetLeft : 0, y0 = vv ? vv.offsetTop : 0;
+  var vw = vv ? vv.width : (document.documentElement.clientWidth || window.innerWidth);
+  var vh = vv ? vv.height : (document.documentElement.clientHeight || window.innerHeight);
+  var rc = btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+  var left = rc.right - w >= x0 + 8 ? rc.right - w : rc.left;
+  left = Math.max(x0 + 8, Math.min(left, x0 + vw - w - 8));
+  var top = rc.bottom + 4;
+  if (top + h > y0 + vh - 8) top = Math.max(y0 + 8, rc.top - h - 4);
+  pop.style.left = left + 'px'; pop.style.top = top + 'px';
+  dVpColFilRefrescar();
+  document.addEventListener('mousedown', dVpColFilFuera, true);
+  document.addEventListener('keydown', dVpColFilTecla, true);
+  window.addEventListener('resize', dVpColFilCerrar);
+  window.addEventListener('scroll', dVpColFilScroll, true);
+  var qEl = document.getElementById('vp-colfil-q');
+  if (qEl) qEl.focus();
+}
+function dVpColFilVisibles() {
+  var F = dVpColFil;
+  if (!F) return [];
+  var w = VentasParcelar.sinTildes(F.q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  return F.vals.map(function(o, i) { return i; }).filter(function(i) {
+    if (!w.length) return true;
+    var s = VentasParcelar.sinTildes(F.vals[i].v).toLowerCase();
+    return w.every(function(p) { return s.indexOf(p) >= 0; });
+  });
+}
+// Pinta qué se ve, las casillas, «(Seleccionar todo)» y si se puede aceptar.
+function dVpColFilRefrescar() {
+  var F = dVpColFil;
+  if (!F) return;
+  var vis = dVpColFilVisibles(), visSet = {};
+  vis.forEach(function(i) { visSet[i] = 1; });
+  document.querySelectorAll('#vp-colfil-lista .vp-colfil-item').forEach(function(el) {
+    var i = Number(el.getAttribute('data-i'));
+    el.style.display = visSet[i] ? '' : 'none';
+    var cb = el.querySelector('input');
+    if (cb) cb.checked = !!F.vals[i].on;
+  });
+  var nada = document.getElementById('vp-colfil-nada');
+  if (nada) nada.style.display = vis.length ? 'none' : '';
+  var marcados = vis.filter(function(i) { return F.vals[i].on; }).length;
+  var todo = document.getElementById('vp-colfil-todo');
+  if (todo) { todo.checked = vis.length > 0 && marcados === vis.length; todo.indeterminate = marcados > 0 && marcados < vis.length; todo.disabled = !vis.length; }
+  var ok = document.getElementById('vp-colfil-ok');
+  if (ok) ok.disabled = marcados === 0;
+}
+function dVpColFilBuscar(q) {
+  var F = dVpColFil;
+  if (!F) return;
+  F.q = q || '';
+  // Como en Excel: al buscar, quedan marcados los que coinciden; «Aceptar» filtra a esos.
+  if (F.q.trim()) dVpColFilVisibles().forEach(function(i) { F.vals[i].on = true; });
+  dVpColFilRefrescar();
+}
+function dVpColFilMarcar(i, on) { if (dVpColFil && dVpColFil.vals[i]) { dVpColFil.vals[i].on = !!on; dVpColFilRefrescar(); } }
+function dVpColFilTodo(on) {
+  if (!dVpColFil) return;
+  dVpColFilVisibles().forEach(function(i) { dVpColFil.vals[i].on = !!on; });
+  dVpColFilRefrescar();
+}
+function dVpColFilAceptar() {
+  var F = dVpColFil;
+  if (!F) return;
+  var cfg = DVP_COLFIL[F.tabla], filtros = dVpVista[cfg.estado] = dVpVista[cfg.estado] || {};
+  var conBusqueda = !!F.q.trim();
+  var idx = conBusqueda ? dVpColFilVisibles() : F.vals.map(function(o, i) { return i; });
+  var marcados = idx.filter(function(i) { return F.vals[i].on; }).map(function(i) { return F.vals[i].v; });
+  if (!marcados.length) return;
+  if (!conBusqueda && marcados.length === F.vals.length) delete filtros[F.campo];   // todo marcado = sin filtro
+  else filtros[F.campo] = marcados;
+  var tabla = F.tabla, campo = F.campo;
+  dVpColFilCerrar();
+  cfg.repintar();
+  var b = document.querySelector('.vp-colfil-btn[data-tabla="' + tabla + '"][data-campo="' + campo + '"]');
+  if (b) b.focus();
+}
+function dVpColFilQuitar() {
+  var F = dVpColFil;
+  if (!F) return;
+  var cfg = DVP_COLFIL[F.tabla];
+  delete (dVpVista[cfg.estado] || {})[F.campo];
+  dVpColFilCerrar();
+  cfg.repintar();
+}
+
+// ── Resumen por línea (clasificación) sobre la tabla de productos (pedido 2026-12-10) ──
+// Sigue la búsqueda, el estado y los filtros de columna de la tabla. % = participación en la venta neta de los productos que muestra la tabla.
+// totales: { act, ant, anioAct, anioAnt } = venta neta del período completo (para «x % del total» cuando la tabla está filtrada).
+var dVpLineaUlt = [];
+function dVpFmtCant(v) { return v ? dVpNum(v, Math.abs(v) < 100 ? 1 : 0) : '—'; }
+function dVpPintarLinea(filas, filtrada, totales) {
+  var el = document.getElementById('vp-prod-linea');
+  if (!el) return;
+  var R = VentasParcelar.resumenLinea(filas), cmp = !!totales.anioAnt, ya = totales.anioAct, y = totales.anioAnt;
+  dVpLineaUlt = R.grupos;
+  var selCl = (dVpVista.prodCol || {}).clasif;
+  var activa = Array.isArray(selCl) && selCl.length === 1 ? selCl[0] : null;
+  var maxPct = R.grupos.reduce(function(m, g) { return Math.max(m, g.act.pct || 0); }, 0) || 1;
+  function sub(txt) { return '<div class="vp-sub">' + txt + '</div>'; }
+  function antTxt(v, fmt) { return sub(y + ': ' + fmt(v)); }
+  var cols = [
+    { t: 'Línea (clasificación)', f: function(g) { return '<span class="vp-nombre" title="' + escHtml(g.nombre) + '">' + escHtml(g.nombre) + '</span>'; }, p: function() { return 'TOTAL'; } },
+    { t: 'Productos', cls: 'num', f: function(g) { return dVpNum(g.productos, 0); }, p: function(t) { return dVpNum(t.productos, 0); } },
+    { t: 'Litros' + (cmp ? ' ' + ya : ''), cls: 'num', f: function(g) {
+      return dVpFmtCant(g.act.litros) + (cmp ? antTxt(g.ant.litros, dVpFmtCant) + (g.ant.litros || g.act.litros ? sub(dVpVarHtml(g.varLitros)) : '') : '');
+    }, p: function(t) { return dVpFmtCant(t.act.litros) + (cmp ? antTxt(t.ant.litros, dVpFmtCant) + sub(dVpVarHtml(t.varLitros)) : ''); } },
+    { t: 'Kilos' + (cmp ? ' ' + ya : ''), cls: 'num', f: function(g) {
+      return dVpFmtCant(g.act.kilos) + (cmp ? antTxt(g.ant.kilos, dVpFmtCant) + (g.ant.kilos || g.act.kilos ? sub(dVpVarHtml(g.varKilos)) : '') : '');
+    }, p: function(t) { return dVpFmtCant(t.act.kilos) + (cmp ? antTxt(t.ant.kilos, dVpFmtCant) + sub(dVpVarHtml(t.varKilos)) : ''); } },
+    { t: 'Venta neta' + (cmp ? ' ' + ya : ''), cls: 'num', f: function(g) {
+      return '<b>' + dVpMoney(g.act.neto) + '</b>' + (cmp ? antTxt(g.ant.neto, dVpMoney) + sub(dVpVarHtml(g.varNeto)) : '');
+    }, p: function(t) { return dVpMoney(t.act.neto) + (cmp ? antTxt(t.ant.neto, dVpMoney) + sub(dVpVarHtml(t.varNeto)) : ''); } },
+    { t: '% participación' + (cmp ? ' ' + ya : ''), cls: 'num vp-col-neto', f: function(g) {
+      return dVpPct(g.act.pct) + (cmp ? antTxt(g.ant.pct, dVpPct) : '') +
+        '<div class="vp-bar"><span style="width:' + Math.max(0, Math.min(100, (g.act.pct || 0) / maxPct * 100)).toFixed(1) + '%;background:' + DVP_COLOR_BARRA + '"></span></div>';
+    }, p: function(t) {
+      var h = dVpPct(t.act.neto ? 1 : null) + (cmp ? antTxt(t.ant.neto ? 1 : null, dVpPct) : '');
+      if (!filtrada) return h;
+      return h + sub(dVpPct(totales.act ? t.act.neto / totales.act : null) + ' del total ' + (ya || '')) +
+        (cmp ? sub(dVpPct(totales.ant ? t.ant.neto / totales.ant : null) + ' del total ' + y) : '');
+    } }
+  ];
+  var nSin = 0, ejemplos = [];
+  filas.forEach(function(r) {
+    var a = cmp ? r.act : r, b = cmp ? r.ant : null;
+    var litInf = (a && a.litros) || (b && b.litros);
+    if (!litInf && !VentasParcelar.medidaNombre(r.nombre)) { nSin++; if (ejemplos.length < 12) ejemplos.push(r.nombre); }
+  });
+  var sinMed = R.total.act.sinMed, sinMedAnt = R.total.ant ? R.total.ant.sinMed : 0;
+  var h = '<div class="vp-linea-tit"><b>📊 Por línea (clasificación)</b> <span class="vp-sub">' +
+    (filtrada ? 'con los filtros de la tabla · ' : '') + 'litros y kilos vendidos netos, sin bonificadas · % sobre la venta neta de los productos de la tabla · clic en una línea para filtrar la tabla</span></div>' +
+    dVpTabla(cols, R.grupos, R.grupos.length ? R.total : null, {
+      cls: cmp ? 'vp-cmp-tabla vp-linea-tabla' : 'vp-linea-tabla',
+      filaAttrs: function(g) {
+        var i = R.grupos.indexOf(g);
+        return ' class="vp-fila-filtro' + (activa === g.nombre ? ' activa' : '') + '" onclick="dVpLineaFiltrar(' + i + ')" title="' +
+          (activa === g.nombre ? 'Quitar el filtro de la tabla' : 'Ver solo esta línea en la tabla') + '"';
+      }
+    });
+  if (nSin || sinMed || sinMedAnt) {
+    h += '<div class="vp-linea-nota" title="' + escHtml(ejemplos.join(' · ') + (nSin > ejemplos.length ? ' …' : '')) + '">' +
+      escHtml(dVpNum(nSin, 0) + ' producto(s) sin litros ni kilos reconocibles en el nombre') +
+      ' (venta neta ' + dVpMoney(sinMed) + (cmp ? ' en ' + ya + ' · ' + dVpMoney(sinMedAnt) + ' en ' + y : '') + '): suman a la venta neta pero no a litros ni kilos.</div>';
+  }
+  el.innerHTML = h;
+}
+// Clic en una línea del resumen: deja la tabla solo con esa clasificación (otro clic lo quita).
+function dVpLineaFiltrar(i) {
+  var g = dVpLineaUlt[i];
+  if (!g) return;
+  var f = dVpVista.prodCol = dVpVista.prodCol || {};
+  if (Array.isArray(f.clasif) && f.clasif.length === 1 && f.clasif[0] === g.nombre) delete f.clasif;
+  else f.clasif = [g.nombre];
+  dVpColFilCerrar();
+  dVpPintarProductos();
+}
+
 
 function dVpPintarNota() {
   var el = document.getElementById('vp-nota');
@@ -1303,6 +1654,10 @@ function dVpPintarNota() {
     '<p><b>Clientes con compra</b>: con al menos una factura en el período. <b>Ticket promedio</b> = facturado ÷ número de facturas. <b>Precio prom.</b> = valor facturado ÷ unidades facturadas, sin bonificadas.' +
     (t.otros ? ' Otros documentos (ni FV, ni DMC, ni notas crédito): ' + dVpMoney(t.otros) + ', incluidos en la venta neta.' : '') + '</p>' +
     '<p>«Fertilización foliar» se unió con «Fertilizante foliar» (son la misma clasificación escrita de dos formas en el informe).</p>' +
+    '<p><b>Por línea (clasificación)</b>, sobre la tabla de productos: suma los productos que muestra la tabla (búsqueda, estado y filtros ▾ de columna) agrupados por su clasificación. ' +
+    'Los litros salen de la columna LITROS del informe; para los productos que no la traen, y para los <b>kilos</b> (el informe no los trae), se lee la presentación del nombre ' +
+    '(«X 25 KG» = 25 kg por unidad, «X 500 GR» = 0,5 kg, «X KILO» = 1 kg, «X 500 ML» = 0,5 L, «X GALON» = 4 L, como en el informe). Un producto cuyo nombre no dice la presentación ' +
+    'suma a la venta neta pero no a litros ni kilos. Si un producto tiene líneas en dos clasificaciones, cuenta en la que más líneas tiene (la de la tabla).</p>' +
     (dVpUltimo.cmp ? dVpNotaCmp(dVpUltimo) : '');
 }
 function dVpNotaCmp(u) {
@@ -1402,6 +1757,7 @@ function dVpExportar() {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(conTotal('Clasificación', R.porClasif)), 'Por clasificación');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(clientes), 'Clientes');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(productos), 'Productos');
+  XLSX.utils.book_append_sheet(wb, dVpHojaLinea(R.porProducto, null), 'Por línea');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detalle), 'Detalle');
   XLSX.writeFile(wb, 'indicadores_PARCELAR_' + u.anio + '_' + today() + '.xlsx');
 }
@@ -1518,9 +1874,37 @@ function dVpExportarCmp() {
   XLSX.utils.book_append_sheet(wb, dimHoja('Clasificación', C.porClasif), 'Por clasificación');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(clientes), 'Clientes');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(productos), 'Productos');
+  XLSX.utils.book_append_sheet(wb, dVpHojaLinea(C.porProducto, { ya: ya, y: y }), 'Por línea');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detalle), 'Detalle');
   XLSX.writeFile(wb, 'indicadores_PARCELAR_' + ya + '_vs_' + y + '_' + today() + '.xlsx');
 }
+
+// Hoja «Por línea» del Excel: el resumen por clasificación de TODOS los productos del período filtrado (no sigue los filtros de la tabla).
+function dVpHojaLinea(productos, anios) {
+  function r0(v) { return v == null ? '' : Math.round(v); }
+  function r2(v) { return v == null ? '' : Math.round(v * 100) / 100; }
+  function p4(v) { return v == null ? '' : Math.round(v * 10000) / 10000; }
+  var R = VentasParcelar.resumenLinea(productos || []);
+  function fila(g) {
+    if (!anios) {
+      return { 'Línea (clasificación)': g.nombre, 'Productos': g.productos, 'Litros': r2(g.act.litros), 'Kilos': r2(g.act.kilos),
+        'Venta neta': r0(g.act.neto), '% participación': p4(g.act.pct), 'Venta neta sin litros ni kilos': r0(g.act.sinMed) };
+    }
+    var o = { 'Línea (clasificación)': g.nombre, 'Productos': g.productos };
+    o['Litros ' + anios.y] = r2(g.ant.litros); o['Litros ' + anios.ya] = r2(g.act.litros); o['Var. litros'] = p4(g.varLitros);
+    o['Kilos ' + anios.y] = r2(g.ant.kilos); o['Kilos ' + anios.ya] = r2(g.act.kilos); o['Var. kilos'] = p4(g.varKilos);
+    o['Venta neta ' + anios.y] = r0(g.ant.neto); o['Venta neta ' + anios.ya] = r0(g.act.neto); o['Var. venta neta'] = p4(g.varNeto);
+    o['% participación ' + anios.y] = p4(g.ant.pct); o['% participación ' + anios.ya] = p4(g.act.pct);
+    o['Venta neta sin litros ni kilos ' + anios.y] = r0(g.ant.sinMed); o['Venta neta sin litros ni kilos ' + anios.ya] = r0(g.act.sinMed);
+    return o;
+  }
+  var filas = R.grupos.map(fila);
+  if (R.grupos.length) filas.push(fila(R.total));
+  var ws = XLSX.utils.json_to_sheet(filas);
+  XLSX.utils.sheet_add_aoa(ws, [[], ['Litros y kilos vendidos netos, sin bonificadas. Litros de la columna LITROS del informe; los que no trae y los kilos, de la presentación del nombre (X 25 KG = 25 kg, X 500 GR = 0,5 kg, X 500 ML = 0,5 L, X GALON = 4 L). % sobre la venta neta del período. No sigue los filtros de la tabla de la pantalla.']], { origin: -1 });
+  return ws;
+}
+
 
 // ── Cargar el Excel (solo administrador) ──
 function dVpAbrirCarga() {

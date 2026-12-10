@@ -307,7 +307,32 @@
   .vp-chipcmp.activa { background: #ebf8ff; border-color: #1a5276; box-shadow: inset 0 0 0 1px #1a5276; }
   .vp-chipcmp-nuevo b { color: #1e8449; }
   .vp-chipcmp-perdido b { color: #c0392b; }
-  @media (max-width: 760px) { #panel-parcelar .mov-toolbar { flex-wrap: wrap; } .vp-dos { grid-template-columns: 1fr; } }
+  /* Productos: filtros por columna tipo Excel y resumen por línea */
+  .vp-colfil-btn { border: 1px solid transparent; background: none; color: #718096; cursor: pointer; font-size: 0.8rem; line-height: 1; padding: 1px 4px; margin-left: 2px; border-radius: 4px; font-family: inherit; }
+  .vp-colfil-btn:hover, .vp-colfil-btn:focus-visible { background: #e2e8f0; color: #1a5276; }
+  .vp-colfil-btn.activo { background: #1a5276; color: #fff; }
+  .vp-colfil-pop { position: fixed; z-index: 1000; width: 300px; max-width: calc(100vw - 16px); background: #fff; border: 1px solid #cbd5e0; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 10px; font-size: 0.8rem; color: #2d3748; text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .vp-colfil-tit { margin-bottom: 6px; color: #4a5568; }
+  .vp-colfil-q { width: 100%; box-sizing: border-box; padding: 5px 8px; border: 1px solid #cbd5e0; border-radius: 6px; font-family: inherit; font-size: 0.8rem; margin-bottom: 6px; }
+  .vp-colfil-lista { max-height: 240px; overflow: auto; border: 1px solid #edf2f7; border-radius: 6px; }
+  .vp-colfil-item { display: flex; align-items: center; gap: 6px; padding: 4px 8px; cursor: pointer; }
+  .vp-colfil-item:hover { background: #f1f7fc; }
+  .vp-colfil-v { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vp-colfil-n { color: #a0aec0; font-size: 0.72rem; }
+  .vp-colfil-todo { font-weight: 600; border-bottom: 1px solid #edf2f7; margin-bottom: 4px; }
+  .vp-colfil-nada { padding: 10px; text-align: center; color: #a0aec0; font-style: italic; }
+  .vp-colfil-acc { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 8px; }
+  .vp-colfil-der { display: flex; gap: 6px; }
+  .vp-colfil-acc button { padding: 5px 10px; border-radius: 6px; border: 1px solid #cbd5e0; background: #fff; cursor: pointer; font-family: inherit; font-size: 0.78rem; }
+  .vp-colfil-ok { background: #1a5276 !important; border-color: #1a5276 !important; color: #fff; font-weight: 700; }
+  .vp-colfil-ok:disabled { opacity: .45; cursor: default; }
+  .vp-colfil-quitar { color: #c0392b; }
+  .vp-linea { padding: 10px 20px 12px; border-bottom: 1px solid #e2e8f0; }
+  .vp-linea:empty { display: none; }
+  .vp-linea-tit { margin-bottom: 6px; font-size: 0.85rem; color: #2d3748; }
+  .vp-linea-tabla { width: 100%; }
+  .vp-linea-nota { font-size: 0.74rem; color: #7e5109; margin-top: 6px; cursor: help; }
+  @media (max-width: 760px) { #panel-parcelar .mov-toolbar { flex-wrap: wrap; } .vp-dos { grid-template-columns: 1fr; } .vp-linea { overflow-x: auto; padding: 10px 8px; } }
 </style>
 </head>
 <body>
@@ -824,8 +849,9 @@
 
       <div class="dash-card" style="margin-bottom:22px">
         <div class="dash-card-head"><h4>📦 Productos</h4><div class="sub" id="vp-prod-sub"></div></div>
-        <div class="rent-controles"><input type="search" class="vp-buscar" id="vp-prod-q" placeholder="Buscar producto, unidad o clasificación…" oninput="dVpPintarProductos()"><select id="vp-prod-estado" class="vp-estado" style="display:none" onchange="dVpEstado('prod', this.value, true)" aria-label="Filtrar productos por estado"></select></div>
+        <div class="rent-controles"><input type="search" class="vp-buscar" id="vp-prod-q" placeholder="Buscar producto, unidad o clasificación…" oninput="dVpPintarProductos()"><select id="vp-prod-estado" class="vp-estado" style="display:none" onchange="dVpEstado('prod', this.value, true)" aria-label="Filtrar productos por estado"></select><button type="button" class="vp-limpiar" id="vp-prod-colfil-limpiar" style="display:none" onclick="dVpColFilQuitarTodo('prod')">✕ Quitar filtros de columnas</button></div>
         <div class="vp-cmp-resumen" id="vp-prod-resumen" style="display:none"></div>
+        <div class="vp-linea" id="vp-prod-linea"></div>
         <div class="dash-card-body vp-scroll" style="padding:0" id="vp-prod"></div>
       </div>
 
@@ -873,7 +899,7 @@
 <script src="js/existencias.js?v=20261023a"></script>
 <script src="js/legalizacion-prorrateo.js?v=20261123a"></script>
 <script src="js/rentabilidad.js?v=20261125e"></script>
-<script src="js/ventas-parcelar.js?v=20261210b"></script>
+<script src="js/ventas-parcelar.js?v=20261210c"></script>
 <script src="js/dashboard.js?v=20261207a"></script>
 </body>
 </html>

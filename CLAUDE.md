@@ -1222,6 +1222,57 @@ Pedido 2026-12-10: «quita el valor de las notas crédito de estos indicadores»
 - Para volver a incluirlas basta con quitar `&& x.clase !== 'nc'` del filtro de `preparar` (y devolver las columnas a pantalla y Excel).
 - **Probado** con el mismo arnés y los dos Excel reales: los totales sin notas crédito, los 11 meses de cada año, el acumulado, las sumas de cada tabla y los conteos de clientes, contra SQL independiente sobre la base real; tarjetas y tablas sin notas crédito; los dos Excel (Detalle sin NCCL: 2.854 líneas de 2026 y 3.319 de 2025 ene–nov); textos de la carga; 1366 px y 375 px; sin errores de consola. Los conteos de productos se comprobaron solo en SQL. **No se probó** con un usuario real.
 
+### Indicadores PARCELAR: productos con filtros por columna y resumen por línea (2026-12-10)
+
+Pedido 2026-12-10 sobre la tabla de Productos: filtrar por las columnas no numéricas y ver por línea los litros y/o kilos, el valor y el % de participación. **Sin migración**. Decisiones del usuario:
+- «Por línea» = **por clasificación**, en un cuadro aparte, no columnas nuevas en cada producto.
+- Kilos (y los litros que el informe no trae) **leídos del nombre del producto**.
+- Filtros **con casillas tipo Excel**.
+- Al comparar, **los dos años**.
+
+**Litros y kilos** (`VentasParcelar.medidaNombre`, módulo puro):
+- El informe solo trae LITROS, y solo para ~82 productos (los propios de PARCELAR). Ningún producto trae kilos.
+- La presentación se lee del nombre y se toma la ÚLTIMA medida (va al final): «CONTRA 200 SC X 200 CC» = 0,2 L.
+- Litros: «X LITRO», «X LT», «XLT», «X 20 LITROS», «X 20 L», «X 200L», «X 500 ML», «X 250 CC», «X GALON» = 4 L (como en el informe).
+- Kilos: «X KILO», «X 25 KG», «X 25 KILOS», «X 25 KLS», «X 500 GR», «X50GR», «X 50 G», «X K» al final, «LIBRA» = 0,5 kg.
+- Sin número no cuentan «L», «ML», «CC», «GR» ni «G» (así «ESAM*L» no es un litro).
+- Por línea del informe, `preparar` deja `litrosT` (LITROS del informe; si viene vacía, cantidad × presentación en litros), `kilos` y `med` ('L', 'KG' o ''). `cerrar` suma `litrosT`, `kilos` y `netoSinMed`.
+- Litros y kilos son netos de devoluciones y **sin bonificadas**, como los litros de siempre.
+- **Lo que ya existía no cambió**: la tarjeta «Litros vendidos» y la columna «Litros» de la tabla siguen saliendo solo de la columna LITROS del informe. Por eso el cuadro da más litros (2026 ene–nov: 28.410 L contra 23.901).
+- Comprobado con los 210 nombres reales: 61 casos a mano, todos bien. Hay 14 productos sin medida en el nombre («SIN USO», «MATERIA PRIMA», «FOSFATO MONOAMONICO K», «EMAZOATE…»): suman a la venta neta pero no a litros ni kilos, y el cuadro lo avisa.
+
+**Cuadro «📊 Por línea (clasificación)»** (`VentasParcelar.resumenLinea` + `dVpPintarLinea`; contenedor `#vp-prod-linea` en el card de Productos, entre los chips y la tabla):
+- Agrupa las filas que muestra la tabla de productos, después de la búsqueda, los chips o el selector de estado y los filtros ▾.
+- Columnas: productos, litros, kilos, venta neta y % de participación con barra. Al comparar, cada celda muestra el año elegido y debajo el anterior con la variación.
+- El % es sobre la venta neta de los productos de la tabla, así que las líneas suman 100 %. Con la tabla filtrada, el TOTAL dice además qué % es del total del período.
+- Clic en una línea = filtro de Clasificación de la tabla; otro clic lo quita.
+- Cada producto cuenta en la clasificación de la tabla (la de más líneas). Hay 4 productos con líneas en dos clasificaciones (p. ej. «IAS1 AJOAJI X LITRO»), así que el cuadro puede diferir algo de la tarjeta «Por clasificación» de arriba, que suma por línea del informe.
+
+**Filtros ▾ por columna** (`DVP_COLFIL`, `dVpColFil*`; `dVpVista.prodCol` = campo → valores marcados):
+- Están en Producto, Unidad, Clasificación y, al comparar, Estado («Vendido los dos años», «Nuevo en 2026», «Sin ventas en 2026», «Sin facturas»).
+- La lista se agrega al `body` con `position: fixed`, porque la tabla está dentro de `.vp-scroll`, que la recortaría.
+- Trae buscador, «(Seleccionar todo)» y el conteo de cada valor. Funciona como Excel: al buscar quedan marcados los que coinciden, y «Aceptar» o Enter filtra a esos. Todo marcado = sin filtro. Sin nada marcado no se puede aceptar.
+- Cada lista ofrece solo los valores de las filas que dejan pasar los OTROS filtros (en cascada).
+- Se cierra con Escape, con un clic fuera o al desplazar la página.
+- El botón ▾ se pinta en azul si su filtro está activo, y «✕ Quitar filtros de columnas» los quita todos.
+- Los filtros se reinician al cambiar de año, al activar o quitar la comparación y con «Limpiar».
+- **Solo filtran la tabla y el cuadro**: no tocan las tarjetas, las otras tablas ni el Excel.
+- La posición usa `visualViewport`, porque en el celular esta página es más ancha que la pantalla (desborde de la barra de navegación, anterior a esto).
+
+**Excel**: hoja nueva **«Por línea»** antes de «Detalle», en los dos Excel (`dVpHojaLinea`). Trae todos los productos del período, sin los filtros de la tabla. Columnas: litros, kilos, venta neta, % y «venta neta sin litros ni kilos»; al comparar, las de los dos años más su variación.
+
+**Cifras 2026 ene–nov**:
+- Bio estimulantes 8.706 L, $391 M (28,7 %); Fungicida 302 L + 6.295 kg, $178 M (13,0 %).
+- 6.295 kg de Fungicida = CUFIGA X 500 GR: 9.680 ud = 4.840 kg; Oxicloruro X K: 820 kg; Fostal X 500 GR: 582 kg; …
+- Total 28.410 L y 8.549 kg; en 2025, 36.472 L y 14.487 kg.
+
+**Probado** con el arnés de navegador y los dos Excel reales:
+- Venta neta por clasificación contra SQL: igual, salvo los $86.000 de AJOAJI, que esperadamente cambian de grupo.
+- Litros del informe contra SQL, kilos producto por producto, totales y % = 100 en los dos años.
+- 33 comprobaciones de comportamiento: lista, cascada, buscar + Enter, Escape, clic fuera, quitar filtros, clic en una línea, chips + lista, Estado al comparar, Excel de las dos vistas, reinicio al cambiar la comparación y escape de HTML.
+- Clics reales del ratón en la lista. 1366 px y 375 px, con la lista dentro de lo visible. Sin errores de consola.
+- **No se probó** con un usuario real.
+
 ## Ingresos: Contabilidad ve también los ingresos de su empresa ORIGEN
 
 Caso 2026-11-25 (Sharon Bajonero, contabilidad GREEN/IAS): no veía en `ingresos.html` el ingreso RESO-RE-0082 (Empresa_Origen GREEN, Empresa_Destino RESO, reenvase de la planta Mosquera). La política
