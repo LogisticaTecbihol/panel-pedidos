@@ -2808,6 +2808,8 @@ var EMPRESAS_EXIST = [];
 // ── Productos de PARCELAR cuyo proveedor es CARVAL ──
 // Se muestran en una columna virtual "PARCELAR (CARVAL)" separada
 // dentro del módulo "Existencias por Empresa".
+// Reportes y Dashboard usan otra lista (CARVAL_PRODUCTS_RAW, shared.js): si
+// agregas un producto aquí, agrégalo allá también.
 var PARCELAR_EMPRESA_VAL = 'PARCELAR DE COLOMBIA SAS';
 var PARCELAR_CARVAL_VAL  = 'PARCELAR - CARVAL';
 var PARCELAR_CARVAL_SIGLA = 'PARCELAR (CARVAL)';
