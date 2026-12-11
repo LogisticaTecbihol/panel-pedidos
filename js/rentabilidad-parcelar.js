@@ -688,8 +688,7 @@ function dRpPintarNota() {
   var el = dRpEl('rp-nota'), u = dRpUltimo;
   if (!el || !u) return;
   var t = u.res.total, E = u.res.estados;
-  var h = '<p><b>Cómo se calcula.</b> Venta neta = facturas (FV) − devoluciones (DMC), sin las líneas bonificadas (valor unitario menor a $' + VentasParcelar.VALOR_UNIT_BONIF +
-    ') ni las notas crédito. Costo = unidades netas × costo de la lista de costos; margen bruto = venta con costo − costo.</p>' +
+  var h = '<p><b>Cómo se calcula.</b> Venta neta = facturas (FV) − devoluciones (DMC), sin las notas crédito. Costo = unidades netas × costo de la lista de costos; margen bruto = venta con costo − costo.</p>' +
     '<p><b>Cómo se empareja el costo.</b> Por nombre del producto (sin el código del informe, sin tildes ni espacios: «NEMATO CROP» = «NEMATOCROP») y por presentación en litros o kilos ' +
     '(500 CC = 500 ML = 0,5 L; galón = 4 L), con la presentación del informe y, si no la trae, la del nombre. Si el producto o esa presentación no están en la lista, la venta queda «Sin costo» y no entra al margen: no se estima.</p>';
   if (t.sinCosto) {
@@ -743,7 +742,7 @@ function dRpExportar() {
   });
   var criterios = [
     ['Criterios de la rentabilidad de PARCELAR'],
-    ['Venta neta = facturas (FV) − devoluciones (DMC), sin líneas bonificadas (valor unitario menor a $' + VentasParcelar.VALOR_UNIT_BONIF + ') y sin notas crédito.'],
+    ['Venta neta = facturas (FV) − devoluciones (DMC), sin notas crédito.'],
     ['Costo = unidades netas × costo de la lista de costos (hoja LIQUIDACION del Excel de costos). Margen bruto = venta con costo − costo. Margen % sobre la venta con costo.'],
     ['Emparejar: por nombre (sin el código del informe, sin tildes, espacios ni signos) y por presentación en litros o kilos (500 CC = 500 ML = 0,5; GALON = 4; LITRO = 1).'],
     ['Equivalencias de nombre usadas: ' + RentabilidadParcelar.ALIAS_PRODUCTO.map(function(a) { return a[0] + ' = ' + (a[1] || '(se ignora)'); }).join(' · ')],
