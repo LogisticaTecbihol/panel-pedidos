@@ -142,7 +142,9 @@ BEGIN
   -- Dos cargas a la vez: la segunda espera a la primera.
   PERFORM pg_advisory_xact_lock(hashtext('cargar_costos_parcelar'), 1);
 
-  DELETE FROM public."CostosParcelar";
+  -- Con WHERE (todas las filas: Carga_Id es NOT NULL): la API de Supabase carga pg_safeupdate y rechaza un DELETE sin condición
+  -- («DELETE requires a WHERE clause»; falló la 1.ª carga real el 2026-12-11 y se corrigió con cargar_costos_parcelar_delete_con_where).
+  DELETE FROM public."CostosParcelar" WHERE "Carga_Id" IS NOT NULL;
   GET DIAGNOSTICS v_borradas = ROW_COUNT;
   UPDATE public."CostosParcelarCargas" SET "Vigente" = false WHERE "Vigente";
 
