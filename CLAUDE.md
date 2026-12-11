@@ -1318,7 +1318,7 @@ Pedido 2026-11-25 (operaciones). Control de **SOAT y técnico-mecánica** por pl
   `vehiculos_vencimientos_editar` = **editar y «Enviar aviso ahora»** (requiere también «ver», porque la política de lectura exige «ver»). El administrador pasa siempre (`user_has_module` ya lo devuelve true) y el rol `lector` **nunca** escribe aunque tenga la clave. Se asignan desde Usuarios (casillas nuevas en `ALL_MODULES` de `auth.js`, `?v=20261125b` en las 24 páginas con barra).
   Borrar un vehículo solo el admin (el resto lo da de baja con «Activo» desmarcado). **Quién los tiene hoy**: Johana Hernandez (editor) con **ver + editar** (el 2026-11-25 se le agregó `vehiculos_vencimientos_editar` con un INSERT en `usuario_modulos`; «ver» ya lo tenía asignado desde Usuarios); comprobado en producción con una transacción revertida actuando como ella (lee 10 vehículos / 17 documentos, edita y crea con auditoría a su nombre; no borra vehículos, no escribe avisos ni llama las funciones internas). A cualquier otro se le da desde Usuarios.
 - **Escritura**: RPC `guardar_vehiculo_vencimiento(...)` (SECURITY INVOKER → aplican las RLS; atómica: vehículo + las dos fechas; fecha en blanco = quita ese documento). Normaliza la placa (mayúsculas, sin espacios; 3–10 caracteres) y rechaza repetidas (23505). Si cambia la fecha de un documento, el trigger `trg_vv_reset_estado` borra su marca de aviso y vuelve a avisar en el escalón que corresponda.
-- **Avisos** (`vv_pendientes` / `vv_marcar`, solo `service_role`): un solo mensaje al día con lo **nuevo**. Escalones **30, 15, 7, 3 días y el día 0**; ya vencido, recordatorio **cada 7 días**. Cada escalón se avisa una vez; si el cron falla un día se recupera al siguiente. Solo vehículos activos. Los días se cuentan en hora de Bogotá.
+- **Avisos** (`vv_pendientes` / `vv_marcar`, solo `service_role`): un solo mensaje al día con lo **nuevo**. Escalones **30 y 15 días y, desde 7 días antes, TODOS LOS DÍAS hasta el día 0** (antes 30, 15, 7, 3 y 0; ver «Aviso diario en la última semana»); ya vencido, recordatorio **cada 7 días**. Cada escalón se avisa una vez; si el cron falla un día se recupera al siguiente. Solo vehículos activos. Los días se cuentan en hora de Bogotá.
   **Sin deduplicar por día**: la marca guarda el escalón, no la fecha, así que si el envío falla no se marca nada y se reintenta mañana.
 - **Edge Function `vencimientos-vehiculos-aviso`** (`supabase/functions/`, desplegar con `--no-verify-jwt`: el cron no manda un JWT; la función verifica ella misma). Dos entradas: (1) **pg_cron** con `Authorization: Bearer <secreto del cron>` → envía lo nuevo y lo marca (el secreto vive SOLO en Vault, `vencimientos_vehiculos_cron_secret`, y la función lo valida con la RPC `vv_token_cron_valido`, solo `service_role`: migración `vehiculos_vencimientos_token_cron.sql`; no hay `CRON_SECRET` entre los secretos de la función ni hay que copiarlo a ningún sitio); (2) el **navegador** con la sesión (exige no ser lector + `vehiculos_vencimientos` y `_editar`, o admin): `{action:'vista_previa'}` devuelve el texto sin enviar,
   `{action:'enviar'}` manda el **resumen completo** (todo lo vencido o a ≤ 30 días) y **no cambia las marcas de escalón**. Cada envío, bueno o fallido, queda en `VehiculosVencimientosAvisos`. Pasarela intercambiable por secretos (`WA_PROVIDER = whapi | waha | evolution`, `WA_TOKEN`, `WA_GROUP_ID`, `WA_URL`, `WA_SESSION`); CORS solo para `https://logisticatecbihol.github.io` y `x-region` (el navegador la llama en `us-west-2`).
@@ -1345,7 +1345,7 @@ Pedido 2026-11-26: además del grupo de WhatsApp, quien tiene acceso al módulo 
 - **Destinatarios**: usuarios **activos** con acceso al módulo = rol `admin` o permiso `vehiculos_vencimientos` (ver) en `usuario_modulos` (quien solo tiene `_editar` sin «ver» no entra al módulo y no recibe). Se calcula en cada corrida:
   asignar o quitar el permiso en Usuarios basta. Si no hay nadie, no crea nada ni marca (le llegará a quien tenga acceso después).
 - **Independiente de WhatsApp**: registro propio `VehiculosVencimientosEstadoCampana` (mismo diseño que `VehiculosVencimientosEstado`, sin políticas) y función propia `vv_pendientes_campana()` con **la misma regla** que
-  `vv_pendientes('nuevos')`: escalones 30, 15, 7, 3 y 0 días, una vez cada uno; ya vencido, cada 7 días; solo vehículos activos. **Si cambias la regla de escalones, cámbiala en las dos funciones.** Si WhatsApp falla (p. ej. al
+  `vv_pendientes('nuevos')`: escalones 30 y 15 días y cada día de los últimos 7 (0–7), una vez cada uno (los dos leen `vv_umbral`); ya vencido, cada 7 días; solo vehículos activos. **Si cambias la regla de escalones, cámbiala en las dos funciones.** Si WhatsApp falla (p. ej. al
   terminar la prueba de Whapi) la campanita avisa igual, y al revés. Renovar un documento (cambiar su fecha) reinicia **los dos** registros (`vv_reset_estado`). «Enviar aviso ahora» sigue siendo solo para WhatsApp.
 - **El aviso** (uno por persona y por día, solo si hay algo nuevo): título `Documentos por revisar: <placas>` y mensaje con el conteo, p. ej. «4 documentos vencidos · 1 vence en los próximos 30 días». Sin PDF, sin referencia y
   **sin remitente** (`de_usuario_id` NULL). Al hacer clic abre `vehiculos-vencimientos.html`.
@@ -1369,6 +1369,25 @@ Pedido 2026-11-26: además del grupo de WhatsApp, quien tiene acceso al módulo 
   segunda corrida 0, marcas de WhatsApp intactas; después, 0 avisos y 0 marcas). Asesor de seguridad: sin avisos nuevos salvo el INFO «RLS sin política» de la tabla nueva, a propósito. **No se probó**: el sonido y la
   campanita en una sesión real (el primer aviso real es el 2026-11-27).
 - **Hallazgo al aplicar**: Johana Hernandez ya usa el módulo: el 2026-11-25 renovó la técnico-mecánica de HKT455 (vence 2027-11-23) y cargó el SOAT y la técnico-mecánica de DDD294.
+
+### Vencimientos de vehículos: aviso diario en la última semana (2026-12-11)
+
+Caso 2026-12-11: el SOAT de HKT455 (vence el 17/12) avisó el 10/12 a 7 días y el 11/12 (6 días) no avisó, porque los escalones eran 30, 15, 7, 3 y 0. No era una falla: así estaba la regla.
+**Migración remota `vehiculos_vencimientos_aviso_diario` APLICADA el 2026-12-11** (`supabase/migrations/vehiculos_vencimientos_aviso_diario.sql` + `_rollback.sql`). Decisiones del usuario:
+- **Desde 7 días antes y hasta el día en que vence, avisa TODOS LOS DÍAS** (7, 6, 5, 4, 3, 2, 1 y 0). Siguen los escalones de 30 y 15 días.
+- **Ya vencido, sigue el recordatorio semanal** (no diario).
+- **El mensaje dice cuántos días faltan** a cada documento de la última semana.
+
+Cómo:
+- `vv_umbral` devuelve los días que faltan cuando son 0–7 (antes 7 / 3 / 0). Como `vv_pendientes` y `vv_pendientes_campana` avisan cuando el escalón de hoy es menor que el último avisado, cada día es un escalón nuevo; si el cron falla un día, al siguiente avisa con los días de ese día. Ninguna tabla tiene CHECK sobre `ultimo_umbral`.
+- **`vv_umbral` la usan los dos canales**: WhatsApp (cron id 3, apagado desde el 2026-12-02) también avisará a diario cuando se reactive. Su mensaje ya traía los días por documento.
+- `vv_avisar_campana`: el mensaje nombra cada documento de la última semana (hasta 5, los que vencen primero; si hay más, «y N más vencen en 7 días o menos»): «HKT455 SOAT vence en 6 días (17/12)», «… vence mañana (…)», «… vence hoy (…)», «… Técnico-mecánica …». Vencidos y ≤ 30 días siguen como conteo. **El texto de cada documento no puede llevar « · »**: es el separador de los chips.
+- `js/notificaciones.js` (`_chipsMensaje`, `?v=20261211a` en las 25 páginas): pinta en naranja también «vence en N días», «mañana» y «hoy».
+- Con la regla anterior el rollback deja avisar en el siguiente escalón (3 o 0) a un documento marcado con 6, 5, 4, 2 o 1.
+
+Ese mismo día, con el OK del usuario, se corrió `vv_avisar_campana()` a mano después de aplicar: 4 avisos (Diana Marquez, Evelyn Jimenez, Giovanny Botia, Johana Hernandez), «HKT455 SOAT vence en 6 días (17/12)». Desde el 12/12 lo hace el cron de las 8:00.
+
+Probado en una transacción revertida contra producción con las funciones nuevas: escalones de −8 a 32; pendientes de hoy; aviso de hoy (4 avisos, texto) y segunda corrida 0; día siguiente (marca 6 → avisa con 5, marca 5 → no); cron caído (marca 7 → avisa con 4); vencidos a los 6 días no y a los 7 sí; mensaje con hoy, mañana, 2, 3, 5 y 7 días (6 en la semana → «y 1 más»), técnico-mecánica y uno a 20 días; permisos (`authenticated` y `anon` sin acceso). Los chips con el `_chipsMensaje` real en Node. **No se probó** la ventana a pantalla completa en el navegador con el aviso nuevo.
 
 ## Backup (`backup.html`): Excel de datos y script de estructura
 

@@ -740,7 +740,9 @@ var NOTIF = (function() {
 
   function _chipsMensaje(msg) {
     return String(msg || '').split(/\s*·\s*/).filter(function(p) { return p; }).map(function(p) {
-      var cls = /vencid/i.test(p) ? ' rojo' : (/7 días|hoy/i.test(p) ? ' naranja' : '');
+      // Naranja = última semana: «… en 7 días o menos» y, desde el aviso diario (2026-12-11),
+      // «HKT455 SOAT vence en 6 días (17/12)», «… vence mañana (…)», «… vence hoy (…)».
+      var cls = /vencid/i.test(p) ? ' rojo' : (/7 días|hoy|mañana|vence en \d+ días?\b/i.test(p) ? ' naranja' : '');
       return '<span class="chip' + cls + '">' + _esc(p) + '</span>';
     }).join('');
   }
