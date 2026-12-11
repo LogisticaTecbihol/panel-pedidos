@@ -615,6 +615,18 @@ async function apiGet(action, opts) {
       if (resVp.error) return { ok: false, error: resVp.error.message, code: resVp.error.code };
       return { ok: true, filas: resVp.data };
     }
+    // Dashboard → «Rentabilidad Parcelar» (supabase/migrations/create_costos_parcelar.sql): la lista de costos VIGENTE (la carga y su detalle).
+    // Solo el administrador o quien tenga el permiso «dashboard_ventas_parcelar» (RLS; a los demás les devuelve 0 filas sin error).
+    // → { ok, carga: {…} | null (aún no se ha cargado ninguna), filas: [{ id, Linea, Producto, Presentacion, Presentacion_Txt, Costo, Precio_Lista, Pct_Utilidad }] }
+    if (action === 'getCostosParcelar') {
+      var resCpc = await _fetchAllRows('CostosParcelarCargas', 'id,Vigente,Archivo,Hoja,Fecha_Lista,Filas,Productos,creado_por_nombre,creado_en', function(q) { return q.eq('Vigente', true); });
+      if (resCpc.error) return { ok: false, error: resCpc.error.message, code: resCpc.error.code };
+      var cargaCp = (resCpc.data || []).sort(function(a, b) { return b.id - a.id; })[0] || null;
+      if (!cargaCp) return { ok: true, carga: null, filas: [] };
+      var resCp = await _fetchAllRows('CostosParcelar', 'id,Linea,Producto,Presentacion,Presentacion_Txt,Costo,Precio_Lista,Pct_Utilidad', function(q) { return q.eq('Carga_Id', cargaCp.id); });
+      if (resCp.error) return { ok: false, error: resCp.error.message, code: resCp.error.code };
+      return { ok: true, carga: cargaCp, filas: resCp.data };
+    }
     if (action === 'getVehiculos') {
       var res = await _fetchAllRows('Vehiculos', cols);
       if (res.error) return { ok: false, error: res.error.message };
@@ -3037,6 +3049,21 @@ async function _apiPostCore(body) {
         return { ok: false, error: eCvp.message };
       }
       return { ok: true, resultado: resCvp.data };
+    }
+
+    // ── Dashboard → «Rentabilidad Parcelar»: reemplaza TODA la lista de costos con la del Excel ──
+    // (supabase/migrations/create_costos_parcelar.sql). Una sola transacción en la base: si falla, queda la lista anterior.
+    // body: { carga: { Archivo, Hoja, Fecha_Lista }, filas: [{ Linea, Producto, Presentacion, Presentacion_Txt, Costo, Precio_Lista, Pct_Utilidad }] }
+    if (action === 'cargarCostosParcelar') {
+      if (!Array.isArray(body.filas) || !body.filas.length) return { ok: false, error: 'El archivo no trae costos' };
+      var resCcp = await _sb.rpc('cargar_costos_parcelar', { p_carga: body.carga || {}, p_filas: body.filas });
+      if (resCcp.error) {
+        var eCcp = resCcp.error;
+        if (eCcp.code === '42501') return { ok: false, error: 'Solo un administrador puede cargar la lista de costos de PARCELAR' };
+        if (eCcp.code === 'PGRST202' || eCcp.code === '42883' || eCcp.code === '42P01') return { ok: false, error: 'Falta aplicar la migración create_costos_parcelar.sql en la base de datos' };
+        return { ok: false, error: eCcp.message };
+      }
+      return { ok: true, resultado: resCcp.data };
     }
 
     if (action === 'eliminarCostoProducto') {

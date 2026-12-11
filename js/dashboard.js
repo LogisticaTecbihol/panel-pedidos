@@ -488,6 +488,7 @@ async function loadDashboard() {
     dLegInvalidar();                 // el informe de Legalización se vuelve a pedir al abrirlo / repintarlo
     if (typeof dRentInvalidar === 'function') dRentInvalidar();   // idem Rentabilidad IASO (js/rentabilidad.js)
     if (typeof dVpInvalidar === 'function') dVpInvalidar();       // idem Indicadores PARCELAR (js/ventas-parcelar.js)
+    if (typeof dRpInvalidar === 'function') dRpInvalidar();       // idem Rentabilidad Parcelar (js/rentabilidad-parcelar.js)
     dLoadedAt = new Date();
 
     // Snapshot de existencias: ya viene en vuelo desde arriba (null si falló).
@@ -503,6 +504,7 @@ async function loadDashboard() {
     dLegAplicarPermiso();
     if (typeof dRentAplicarPermiso === 'function') dRentAplicarPermiso();
     if (typeof dVpAplicarPermiso === 'function') dVpAplicarPermiso();
+    if (typeof dRpAplicarPermiso === 'function') dRpAplicarPermiso();
     buildDashboard();
 
     setSyncStatus('ok', 'Conectado a la nube. Ultima actualizacion: ' + dLoadedAt.toLocaleTimeString('es-CO'));
@@ -696,6 +698,7 @@ function buildDashboard() {
   if (dActiveTab === 'legalizacion') buildLegalizacionDash();
   if (dActiveTab === 'rentabilidad' && typeof buildRentabilidadDash === 'function') buildRentabilidadDash();
   if (dActiveTab === 'parcelar' && typeof buildVentasParcelarDash === 'function') buildVentasParcelarDash();
+  if (dActiveTab === 'rentparcelar' && typeof buildRentabilidadParcelarDash === 'function') buildRentabilidadParcelarDash();
 }
 
 // ── Existencias (snapshot Kardex) ──
@@ -2621,10 +2624,10 @@ function buildClientesNuevos(fEmp, fDesde, fHasta) {
 }
 
 // ══════════════════════════════════════════════════════════════
-// Pestañas (Resumen general · Movimientos por empresa · Legalización de gastos · Rentabilidad IASO · Indicadores PARCELAR)
+// Pestañas (Resumen general · Movimientos por empresa · Legalización de gastos · Rentabilidad IASO · Indicadores PARCELAR · Rentabilidad Parcelar)
 // ══════════════════════════════════════════════════════════════
 var dActiveTab = 'resumen';
-var D_TABS = ['resumen', 'movimientos', 'legalizacion', 'rentabilidad', 'parcelar'];
+var D_TABS = ['resumen', 'movimientos', 'legalizacion', 'rentabilidad', 'parcelar', 'rentparcelar'];
 
 function switchDashTab(tab) {
   if (D_TABS.indexOf(tab) < 0) tab = 'resumen';
@@ -2644,6 +2647,11 @@ function switchDashTab(tab) {
     showToast('No tienes permiso para ver los indicadores de PARCELAR', '#e74c3c');
     return;
   }
+  // Rentabilidad Parcelar (js/rentabilidad-parcelar.js): mismo permiso que Indicadores PARCELAR (las tablas de costos también lo exigen por RLS).
+  if (tab === 'rentparcelar' && !(typeof dRpPermiso === 'function' && dRpPermiso())) {
+    showToast('No tienes permiso para ver la rentabilidad de PARCELAR', '#e74c3c');
+    return;
+  }
   dActiveTab = tab;
   D_TABS.forEach(function(t) {
     document.getElementById('panel-' + t).style.display = (t === tab) ? 'block' : 'none';
@@ -2656,8 +2664,9 @@ function switchDashTab(tab) {
   // se aplican a la fecha de cada REMISIÓN.
   document.getElementById('df-emp-fg').style.display = (tab === 'movimientos' || tab === 'rentabilidad') ? 'none' : '';
   // Indicadores PARCELAR sale de otra fuente (el informe de ventas cargado) y trae sus propios filtros: se oculta la barra general.
+  // Rentabilidad Parcelar trae también sus propios filtros (año, meses, unidad de negocio y clasificación).
   var dfBar = document.getElementById('dash-filters');
-  if (dfBar) dfBar.style.display = tab === 'parcelar' ? 'none' : '';
+  if (dfBar) dfBar.style.display = (tab === 'parcelar' || tab === 'rentparcelar') ? 'none' : '';
   if (tab === 'movimientos') {
     buildMovimientosEmpresa();
   } else if (tab === 'legalizacion') {
@@ -2666,6 +2675,8 @@ function switchDashTab(tab) {
     buildRentabilidadDash();
   } else if (tab === 'parcelar') {
     buildVentasParcelarDash();
+  } else if (tab === 'rentparcelar') {
+    buildRentabilidadParcelarDash();
   } else {
     // Los gráficos reconstruidos mientras el panel estaba oculto midieron 0 px.
     Object.keys(_dashCharts).forEach(function(id) { try { _dashCharts[id].resize(); } catch (e) {} });

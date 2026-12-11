@@ -291,6 +291,8 @@ var VentasParcelar = (function() {
         cliente: cliente, cliKey: may(cliente), producto: producto, prodKey: may(producto),
         doc: may(r.Documento), tipo: tipo, clase: clase, cant: cant, valor: valor,
         litros: r.Litros == null || r.Litros === '' ? 0 : (Number(r.Litros) || 0),
+        // Presentación (litros por unidad) tal como la trae el informe; 0 si no la trae. La usa «Rentabilidad Parcelar» para emparejar el costo.
+        pres: r.Presentacion == null || r.Presentacion === '' ? 0 : (Number(r.Presentacion) || 0),
         bonif: (clase === 'fv' || clase === 'dev') && cant !== 0 && Math.abs(valor) < VALOR_UNIT_BONIF * Math.abs(cant)
       };
     }).map(function(x) {

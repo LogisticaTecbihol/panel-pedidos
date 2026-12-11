@@ -337,7 +337,17 @@
   .vp-linea-tit { margin-bottom: 6px; font-size: 0.85rem; color: #2d3748; }
   .vp-linea-tabla { width: 100%; }
   .vp-linea-nota { font-size: 0.74rem; color: #7e5109; margin-top: 6px; cursor: help; }
-  @media (max-width: 760px) { #panel-parcelar .mov-toolbar { flex-wrap: wrap; } .vp-dos { grid-template-columns: 1fr; } .vp-linea { overflow-x: auto; padding: 10px 8px; } }
+  /* ── RENTABILIDAD PARCELAR (js/rentabilidad-parcelar.js; reutiliza las clases vp-* y rent-*) ── */
+  #panel-rentparcelar .mov-toolbar { flex-wrap: nowrap; }
+  #rp-chip { flex: 1 1 auto; min-width: 0; }
+  .rp-table th, .rp-table td { white-space: nowrap; }
+  .rp-table td.rp-nom { white-space: normal; min-width: 190px; max-width: 290px; }
+  .rp-nom-sub { display: block; font-size: 0.68rem; color: #718096; font-weight: 400; }
+  .rp-pos { color: #1e8449; font-weight: 700; }
+  .rp-sub-fila { display: block; font-size: 0.68rem; color: #718096; font-weight: 400; }
+  #rp-overlay .modal-box { max-width: 780px; }
+  .rp-tag-click { cursor: help; }
+  @media (max-width: 760px) { #panel-parcelar .mov-toolbar, #panel-rentparcelar .mov-toolbar { flex-wrap: wrap; } .vp-dos { grid-template-columns: 1fr; } .vp-linea { overflow-x: auto; padding: 10px 8px; } }
 </style>
 </head>
 <body>
@@ -418,6 +428,8 @@
     <button class="dash-tab" id="tab-rentabilidad" onclick="switchDashTab('rentabilidad')" style="display:none">💰 Rentabilidad IASO</button>
     <!-- Administrador o permiso «dashboard_ventas_parcelar» (solo ver): ventas de PARCELAR según el informe de contabilidad (js/ventas-parcelar.js lo muestra tras cargar los permisos) -->
     <button class="dash-tab" id="tab-parcelar" onclick="switchDashTab('parcelar')" style="display:none">📈 Indicadores PARCELAR</button>
+    <!-- Mismo permiso que Indicadores PARCELAR: costo y margen de lo vendido por PARCELAR con la lista de costos cargada (js/rentabilidad-parcelar.js lo muestra tras cargar los permisos) -->
+    <button class="dash-tab" id="tab-rentparcelar" onclick="switchDashTab('rentparcelar')" style="display:none">💰 Rentabilidad Parcelar</button>
   </div>
 
   <!-- Filters (la pestaña «Indicadores PARCELAR» los oculta: trae los suyos) -->
@@ -864,6 +876,59 @@
     </div>
   </div>
 
+  <!-- ═══ Pestaña: Rentabilidad Parcelar (administrador; con el permiso «dashboard_ventas_parcelar», solo consulta) ═══ -->
+  <div id="panel-rentparcelar" style="display:none">
+    <div class="mov-toolbar">
+      <div id="rp-chip"></div>
+      <div class="vp-toolbar-btns">
+        <button class="btn-vp-cargar" id="rp-btn-cargar" onclick="dRpAbrirCarga()" style="display:none" title="Reemplaza la lista de costos con el Excel de costos de PARCELAR">📤 Cargar costos</button>
+        <button class="btn-export" onclick="dRpExportar()">📊 Exportar Excel</button>
+      </div>
+    </div>
+    <div class="dash-filters vp-filtros" id="rp-filtros"></div>
+    <div class="rent-subtabs" id="rp-subtabs" style="display:none">
+      <button type="button" class="rent-subtab activa" id="rp-sub-rent" onclick="dRpSubTab('rent')">💰 Rentabilidad</button>
+      <button type="button" class="rent-subtab" id="rp-sub-lista" onclick="dRpSubTab('lista')">🧾 Lista de costos</button>
+    </div>
+    <div class="empty" id="rp-msg" style="display:none"></div>
+    <div id="rp-contenido" style="display:none">
+      <div id="rp-vista-rent">
+        <div class="kpi-grid" id="rp-kpis"></div>
+
+        <div class="dash-card" style="margin-bottom:22px">
+          <div class="dash-card-head"><h4>🧪 Rentabilidad por línea</h4><div class="sub" id="rp-linea-sub"></div></div>
+          <div class="dash-card-body" style="padding:0;overflow:auto" id="rp-linea"></div>
+        </div>
+
+        <div class="dash-card" style="margin-bottom:22px">
+          <div class="dash-card-head"><h4>📦 Rentabilidad por producto y presentación</h4><div class="sub" id="rp-prod-sub"></div></div>
+          <div class="rent-controles">
+            <input type="search" class="vp-buscar" id="rp-prod-q" placeholder="Buscar producto o clasificación…" oninput="dRpPintarProductos()">
+            <select id="rp-prod-estado" onchange="dRpPintarProductos()" aria-label="Filtrar por estado del costo">
+              <option value="">Todos los productos</option>
+              <option value="ok">Con costo</option>
+              <option value="sin">Sin costo (todos)</option>
+              <option value="sin_producto">Sin costo: no está en la lista</option>
+              <option value="sin_pres">Sin costo: falta esa presentación</option>
+              <option value="neg">Margen negativo</option>
+            </select>
+          </div>
+          <div class="dash-card-body vp-scroll" style="padding:0" id="rp-prod"></div>
+        </div>
+      </div>
+
+      <div id="rp-vista-lista" style="display:none">
+        <div class="dash-card" style="margin-bottom:22px">
+          <div class="dash-card-head"><h4>🧾 Lista de costos cargada</h4><div class="sub" id="rp-lista-sub"></div></div>
+          <div class="rent-controles"><input type="search" class="vp-buscar" id="rp-lista-q" placeholder="Buscar producto o línea…" oninput="dRpPintarLista()"></div>
+          <div class="dash-card-body vp-scroll" style="padding:0" id="rp-lista"></div>
+        </div>
+      </div>
+
+      <div class="mov-nota" id="rp-nota"></div>
+    </div>
+  </div>
+
 </div>
 
 <!-- Cargar el informe de ventas de PARCELAR (solo administrador) -->
@@ -893,18 +958,46 @@
   </div>
 </div>
 
+<!-- Cargar la lista de costos de PARCELAR (solo administrador) -->
+<div class="overlay" id="rp-overlay" onclick="if (event.target === this) dRpCerrarCarga()">
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="rp-overlay-titulo">
+    <div class="mhdr">
+      <div><h2 id="rp-overlay-titulo">📤 Cargar costos de PARCELAR</h2><div class="meta"><span>Excel «INFORME DE COSTO PARCELAR» (hoja LIQUIDACION o COSTO)</span></div></div>
+      <button type="button" class="btn-close" onclick="dRpCerrarCarga()" title="Cerrar">✕</button>
+    </div>
+    <div class="mbody">
+      <div class="vp-ayuda">
+        <ul>
+          <li>Elige el Excel con la lista de costos: columnas <b>Línea y Producto</b> y, por cada presentación, su <b>costo</b> (en LIQUIDACION también la <b>venta</b> y el <b>% de utilidad</b>: <i>250 CC COSTO, 250 CC VENTA, % UTILIDAD…</i>).</li>
+          <li>La carga <b>reemplaza toda la lista de costos</b>. Los costos se emparejan con las ventas por nombre y presentación (500 CC = 500 ML).</li>
+        </ul>
+      </div>
+      <input type="file" id="rp-archivo" accept=".xlsx,.xlsm,.xls" onchange="dRpArchivoElegido(this)">
+      <div id="rp-previa" style="margin-top:14px"></div>
+    </div>
+    <div class="mftr">
+      <span></span>
+      <div class="mftr-btns">
+        <button type="button" class="btn-cancel" onclick="dRpCerrarCarga()">Cancelar</button>
+        <button type="button" class="btn-confirm" id="rp-btn-confirmar" onclick="dRpConfirmarCarga()" disabled>Cargar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
 <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<script src="js/shared.js?v=20261210b"></script>
+<script src="js/shared.js?v=20261211a"></script>
 <script src="js/auth.js?v=20261207a"></script>
 <script src="js/notificaciones.js?v=20261211a"></script>
 <script src="js/existencias.js?v=20261023a"></script>
 <script src="js/legalizacion-prorrateo.js?v=20261123a"></script>
 <script src="js/rentabilidad.js?v=20261125e"></script>
-<script src="js/ventas-parcelar.js?v=20261211c"></script>
-<script src="js/dashboard.js?v=20261207a"></script>
+<script src="js/ventas-parcelar.js?v=20261211d"></script>
+<script src="js/rentabilidad-parcelar.js?v=20261211a"></script>
+<script src="js/dashboard.js?v=20261211a"></script>
 </body>
 </html>

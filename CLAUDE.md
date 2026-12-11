@@ -1282,6 +1282,61 @@ Pedido 2026-12-10 sobre la tabla de Productos: filtrar por las columnas no numé
 - Clics reales del ratón en la lista. 1366 px y 375 px, con la lista dentro de lo visible. Sin errores de consola.
 - **No se probó** con un usuario real.
 
+## Dashboard: pestaña «Rentabilidad Parcelar» (costo de lo vendido por PARCELAR)
+
+Pedido 2026-12-11 con `INFORME DE COSTO PARCELAR OK.xlsx` (lista de costos de PARCELAR: hojas `COSTO ` y `LIQUIDACION `, 23 productos). Pestaña nueva del Dashboard (`dashboard.html`, botón «💰 Rentabilidad Parcelar» junto a «Indicadores PARCELAR»)
+que cruza las **ventas ya cargadas en Indicadores PARCELAR** (tabla `VentasParcelar`) con esa lista de costos y calcula costo, margen bruto y margen % por producto y presentación, con el costo emparejado por **nombre y presentación**
+(500 CC = 500 ML = 0,5 L). **Estado (2026-12-11): migración remota `create_costos_parcelar` APLICADA en producción** (con `apply_migration`, el mismo SQL del repo; verificada: tablas vacías, RLS activa con 4 + 3 políticas, 2 triggers de auditoría solo en las cargas, 5 CHECK, índice único,
+`anon` sin acceso a las tablas ni a la función, `authenticated` sin TRUNCATE ni UPDATE del detalle, 0 avisos nuevos del asesor de seguridad; las 2 cargas de ventas y los permisos existentes intactos). **El código está listo y probado pero SIN commit** y **falta que el administrador cargue el Excel**
+con «📤 Cargar costos»: hasta entonces la pestaña dice «Aún no hay una lista de costos cargada».
+
+Decisiones del usuario:
+- **Costo = hoja LIQUIDACION** (lista de precios mayorista: trae costo, venta y % de utilidad por presentación; incluye 5 productos NUTRICION que la hoja COSTO no trae). La hoja COSTO difiere ~4 % en mediana (22 de 75 pares son menores): el lector también la acepta, pero solo trae costos (sin precio de lista).
+- **Ventas = el informe de contabilidad** ya cargado en Indicadores PARCELAR (venta neta FV − DMC; Pedidos no interviene).
+- **Quién la ve = igual que Indicadores PARCELAR**: administrador o permiso `dashboard_ventas_parcelar` (no hay clave nueva en `usuario_modulos`). **Cargar el Excel de costos: solo el administrador** (botón «📤 Cargar costos»).
+- **Extras**: resumen por línea, precio real contra la lista mayorista y la lista de costos cargada (sub-pestaña «🧾 Lista de costos»).
+
+**Datos sensibles**: el JS del panel es público, así que la lista de costos NO está en el repositorio: se carga desde la pestaña y queda en la base. En `rentabilidad-parcelar.js` solo hay equivalencias de nombre (no sensibles).
+
+**Modelo** (`supabase/migrations/create_costos_parcelar.sql` + `_rollback.sql`):
+- `CostosParcelarCargas` (una fila por carga: archivo, hoja, `Fecha_Lista`, filas, productos, quién y cuándo; una vigente) y `CostosParcelar` (una fila por producto y presentación: `Linea`, `Producto`, `Presentacion` en litros o kilos, `Presentacion_Txt`, `Costo`, `Precio_Lista`, `Pct_Utilidad`).
+  Único por (carga, producto en mayúsculas, presentación). Auditoría solo en las cargas (no por fila, a propósito).
+- RLS calcada de `VentasParcelar`: leer = admin o `user_has_module('dashboard_ventas_parcelar')`; escribir = admin; `anon` sin acceso. REVOKE ALL y GRANT mínimo.
+- RPC `cargar_costos_parcelar(p_carga, p_filas)` (SECURITY INVOKER; admin si hay sesión): reemplaza TODA la lista en una transacción (bloqueo, borra, marca la carga anterior como no vigente, inserta). Desde JS:
+  `apiPost({action:'cargarCostosParcelar', carga:{Archivo,Hoja,Fecha_Lista}, filas})` y `apiGet('getCostosParcelar')` (`shared.js`). Backup (`BACKUP_TABLES`) y el filtro de Auditoría incluyen las tablas.
+- **Orden de despliegue**: aplicar la migración con `apply_migration` (ANTES de publicar el código) → publicar → el administrador carga el Excel con el botón. Sin la migración, el resto del Dashboard no se afecta.
+
+**Cómo se empareja el costo** (`RentabilidadParcelar.emparejar`, módulo puro de `js/rentabilidad-parcelar.js`, que también se exporta a Node):
+- **Nombre**: se quita el código del informe («E5 », «GR02 », «NE01 »), mayúsculas, sin tildes, espacios ni signos. La clave de la lista debe ser igual a la de la venta o un prefijo seguido de una presentación
+  (`X`, `LITRO`, `GALON`, `KILO`, `CAN`, `CC`, `ML`…), así «YODOPLUS» no se confunde con «YODO» y «NOI-10» no con «NOI-1». Gana el nombre más largo de la lista («PEGASSO PH» sobre «PEGASSO»).
+  Equivalencias (`ALIAS_PRODUCTO`): `PESASSO`→`PEGASSO` (la lista lo escribe mal), `FERTIHUMI`→`HUMI`, `AFINADORCALCIOBORO`→`AFINADORCAB`, `LOMBRICROP` se ignora; «NEMATO CROP» = «NEMATOCROP» sale solo de quitar los espacios.
+- **Presentación**: en litros o kilos (250 CC = 0,25; 500 CC/ML = 0,5; LITRO/KILO = 1; GALON = 4). Se prueba primero la **columna Presentación del informe de ventas** (`VentasParcelar.pres`, agregado a `preparar`; es la confiable en los productos propios)
+  y, si no coincide o no viene, la que dice el nombre (`medidaNombre`). Tolerancia 1e-9.
+- **Tres estados**: `ok` (con costo), `sin_pres` (el producto está en la lista pero no esa presentación: 100 CC, 60 L, 200 L, 500 ML de MICROZUL…) y `sin_producto` (no está: GREEN 40 F, GREEN VAX, MOLUSKILL, BA BO ZINC, AJOAJI, NEMOCAP —mal escrito—, CARVAL…).
+  **No se estima ningún costo**: sin costo la venta queda «Sin costo» y no entra al margen (la cobertura dice qué parte de la venta tiene costo). El tooltip del estado dice con qué fila de la lista se emparejó o qué presentaciones trae.
+- Al 2026-12-11 (ventas 2026): 63 de 82 productos PARCELAR con costo; 19 sin costo (8 no están en la lista, 11 sin esa presentación).
+
+**Cuenta** (`RentabilidadParcelar.calcular`):
+- Unidad de negocio por defecto = **PARCELAR** (CARVAL, OPORTUNIDAD y GERMISEMILLAS no tienen costos en la lista; se pueden ver quitando el filtro, saldrán «Sin costo»).
+- Venta y unidades = facturas − devoluciones, **sin las líneas bonificadas** (valor unitario menor a $10) y sin notas crédito (como Indicadores). Las bonificadas se muestran aparte (unidades y costo) y **no restan del margen**.
+- Margen bruto = venta con costo − costo; margen % sobre la venta con costo; con venta ≤ 0 el margen % no se calcula. Se concilia con Indicadores: venta neta de Indicadores = venta + valor simbólico de las bonificadas.
+- **Una sola lista de costos, sin vigencia por fecha**, aplicada a cualquier año; si la lista es de un año distinto al que se ve, el encabezado lo avisa. Los costos de LIQUIDACION salen de otro libro fechado 2026-12-02; la lista del Excel es del 2026-01-15.
+
+**Pantalla** (`js/rentabilidad-parcelar.js`, funciones `dRp*`; usa `dVpCargarCargas` / `dVpCargarAnio` / `dVpTabla` de `ventas-parcelar.js`, que carga ANTES, y `dashboard.js`, que la conecta en `D_TABS`, `switchDashTab`, `loadDashboard` y `buildDashboard`):
+- Filtros propios: año, desde / hasta por mes, unidad de negocio (PARCELAR) y clasificación; los filtros generales del Dashboard se ocultan. Tarjetas: venta neta, costo, margen $, margen %, venta con costo (cobertura) y costo de lo bonificado.
+- «Rentabilidad por línea» (clasificación del informe) con TOTAL y % de la venta y del margen; «Rentabilidad por producto y presentación» ordenable, con búsqueda y filtro de estado (con costo / sin costo / no está en la lista / falta presentación / margen negativo),
+  precio promedio contra precio de lista y utilidad real contra la de la lista; sub-pestaña «Lista de costos» con lo vendido de cada costo.
+- Excel `rentabilidad_PARCELAR_<año>_<fecha>.xlsx`: Resumen, Rentabilidad, Por línea, Sin costo, Lista de costos y Criterios (con las equivalencias usadas).
+- Carga del Excel (`#rp-overlay`): lee la hoja que trae costo (y venta) por presentación (`leerLibroCostos`), detecta el encabezado, arrastra la línea, convierte «500 CC / LITRO/KILO / 4 LITROS» a litros, **bloquea** con costos no numéricos, ≤ 0 o repetidos, avisa productos sin costo y
+  muestra cuánto de la venta del año quedaría con costo con esa lista ANTES de reemplazar la vigente.
+
+**Probado**:
+- La migración en una transacción revertida contra producción con usuarios reales simulados (admin carga y recarga, duplicados, costos ≤ 0, sin permiso, con permiso sin poder cargar, `anon`, auditoría de las cargas). Después se verificó que producción quedó limpia (sin tablas ni funciones).
+- El módulo puro en Node con las dos hojas reales (231 comprobaciones): 100 costos en LIQUIDACION y 76 en COSTO (suma de costos igual a un cálculo independiente en Python), errores, fechas, ~50 emparejamientos con nombres reales de ventas y la aritmética de `calcular`.
+- La página real `dashboard.html` con Supabase simulado: el Excel real subido por el modal, **ventas sintéticas con los nombres reales de producto** (los precios son inventados) y 80+ comprobaciones: cifras contra un cálculo a mano y contra Indicadores, filtros, orden, búsqueda, lista, Excel de 6 hojas, reemplazo de lista,
+  archivos inválidos, falla de la base, perfiles (admin / solo ver / sin permiso), tabla ausente, lecturas caídas, HTML inyectado escapado, clics reales, 1366 px y 375 px sin desborde del panel, «Volver a cargar» estando en la pestaña. Sin errores de consola.
+- **No se probó** con usuarios reales ni con las ventas reales de producción en pantalla (hay que cargar el Excel con el botón y revisar las cifras). La migración ya aplicada se verificó solo por catálogo (objetos, RLS, privilegios), sin cargar datos reales.
+
 ## Ingresos: Contabilidad ve también los ingresos de su empresa ORIGEN
 
 Caso 2026-11-25 (Sharon Bajonero, contabilidad GREEN/IAS): no veía en `ingresos.html` el ingreso RESO-RE-0082 (Empresa_Origen GREEN, Empresa_Destino RESO, reenvase de la planta Mosquera). La política
