@@ -1259,6 +1259,8 @@ Pedido 2026-12-10 sobre la tabla de Productos: filtrar por las columnas no numé
 - **Solo filtran la tabla y el cuadro**: no tocan las tarjetas, las otras tablas ni el Excel.
 - La posición usa `visualViewport`, porque en el celular esta página es más ancha que la pantalla (desborde de la barra de navegación, anterior a esto).
 
+**Columna «Und. bonificadas» fuera de la tabla** (2026-12-11, pedido del usuario; `dVpPintarProductos` y `DVP_COLS_PROD`, `ventas-parcelar.js?v=20261211a`): solo se quitó de la VISTA de la tabla de productos sin comparar (la comparativa no la tenía). Las bonificadas siguen en la tarjeta «Unidades vendidas», en el cálculo (`r.bonif`) y en los Excel (columna «Unidades bonificadas»). Para volver a mostrarla, restaurar la columna `k: 'bonif'` y su clave en `DVP_COLS_PROD`. Probado con la página real y Supabase simulado (cabeceras, 9 celdas por fila, orden guardado en `bonif` vuelve a venta neta, sin errores de consola).
+
 **Excel**: hoja nueva **«Por línea»** antes de «Detalle», en los dos Excel (`dVpHojaLinea`). Trae todos los productos del período, sin los filtros de la tabla. Columnas: litros, kilos, venta neta, % y «venta neta sin litros ni kilos»; al comparar, las de los dos años más su variación.
 
 **Cifras 2026 ene–nov**:

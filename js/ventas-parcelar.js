@@ -1238,7 +1238,7 @@ function dVpOrdenProd(k) {
 var DVP_COLS_CMP_CLI = ['nombre', 'vendedor', 'zona', 'netoAnt', 'neto', 'dif', 'var', 'estado', 'ultFecha'];
 var DVP_COLS_CMP_PROD = ['nombre', 'unidad', 'clasif', 'undAnt', 'unidades', 'varUnd', 'netoAnt', 'neto', 'dif', 'var', 'estado'];
 var DVP_COLS_CLI = ['nombre', 'vendedor', 'zona', 'nFacturas', 'facturado', 'devol', 'neto', 'pct', 'ultFecha', 'nMeses'];
-var DVP_COLS_PROD = ['nombre', 'unidad', 'clasif', 'unidades', 'bonif', 'litros', 'neto', 'pct', 'precioProm', 'clientes'];
+var DVP_COLS_PROD = ['nombre', 'unidad', 'clasif', 'unidades', 'litros', 'neto', 'pct', 'precioProm', 'clientes'];
 
 function dVpFiltroEstado(lista, est) {
   if (!est) return lista;
@@ -1379,7 +1379,6 @@ function dVpPintarProductos() {
     { t: 'Unidad', k: 'unidad', fil: 'unidad', f: function(r) { return escHtml(r.unidad); } },
     { t: 'Clasificación', k: 'clasif', fil: 'clasif', f: function(r) { return escHtml(r.clasif); } },
     { t: 'Und. vendidas', k: 'unidades', cls: 'num', f: function(r) { return dVpNum(r.unidades, 0); } },
-    { t: 'Und. bonificadas', k: 'bonif', cls: 'num', f: function(r) { return r.bonif ? dVpNum(r.bonif, 0) : '—'; } },
     { t: 'Litros', k: 'litros', cls: 'num', f: function(r) { return r.litros ? dVpNum(r.litros, 2) : '—'; } },
     { t: 'Venta neta', k: 'neto', cls: 'num', f: function(r) { return '<b>' + dVpMoney(r.neto) + '</b>'; } },
     { t: '%', k: 'pct', cls: 'num', f: function(r) { return dVpPct(r.pct); } },
