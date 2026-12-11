@@ -15,7 +15,8 @@
 //          (VentasParcelar.medidaNombre: 500 CC = 500 ML = 0,5 · GALON = 4 · LITRO = 1). En la lista, «250 CC» = 0,25, «LITRO/KILO» = 1, «4 LITROS» = 4.
 //       3) NO se estima: sin producto o sin esa presentación en la lista, la venta queda «Sin costo» y no entra al margen.
 //   · Venta = facturas − devoluciones SIN las líneas bonificadas (valor unitario < $10); costo = unidades netas × costo de lista;
-//     margen = venta con costo − costo. Lo bonificado (unidades y su costo) va aparte y NO resta del margen (igual que Rentabilidad IASO).
+//     margen = venta con costo − costo. Las líneas bonificadas no entran a la venta ni al margen; la pantalla y el Excel no muestran información de bonificados
+//     (pedido del usuario, 2026-12-11), aunque calcular() sigue devolviendo bonifUnd / bonifCosto / bonifVal por si se necesitan.
 // Carga DESPUÉS de ventas-parcelar.js y ANTES de dashboard.js; usa sus globales (kpiCard, dMoneyM, dActiveTab…) solo dentro de funciones.
 // ══════════════════════════════════════════════════════════════
 
@@ -542,14 +543,12 @@ function dRpPintarKpis() {
   var t = u.res.total;
   var margenCls = t.margen < 0 ? 'red' : 'green';
   el.innerHTML =
-    kpiCard('', dMoneyM(t.venta), 'Venta neta', dVpMoney(t.venta) + ' · facturas − devoluciones, sin bonificadas · ' + dVpNum(t.productos, 0) + ' producto(s)') +
+    kpiCard('', dMoneyM(t.venta), 'Venta neta', dVpMoney(t.venta) + ' · facturas − devoluciones · ' + dVpNum(t.productos, 0) + ' producto(s)') +
     kpiCard('orange', dMoneyM(t.costo), 'Costo de lo vendido', t.costoPct == null ? 'solo lo que tiene costo en la lista' : dVpPct(t.costoPct) + ' de la venta con costo') +
     kpiCard(margenCls, dRpMoneyM(t.margen), 'Margen bruto', dVpMoney(t.margen) + ' · venta con costo − costo') +
     kpiCard(margenCls, t.margenPct == null ? '—' : dVpPct(t.margenPct), 'Margen %', 'sobre la venta de los productos con costo') +
     kpiCard('purple', t.cobertura == null ? '—' : dVpPct(t.cobertura), 'Venta con costo',
-      dVpNum(t.conCosto, 0) + ' producto(s) con costo · ' + dVpNum(t.sinCosto, 0) + ' sin costo' + (t.sinCosto ? ' (' + dMoneyM(t.ventaSinCosto) + ')' : '')) +
-    kpiCard('teal', dMoneyM(t.bonifCosto), 'Costo de lo bonificado',
-      dVpNum(t.bonifUnd, 0) + ' ud bonificadas' + (t.bonifUndSinCosto ? ' (' + dVpNum(t.bonifUndSinCosto, 0) + ' sin costo)' : '') + ' · no resta del margen');
+      dVpNum(t.conCosto, 0) + ' producto(s) con costo · ' + dVpNum(t.sinCosto, 0) + ' sin costo' + (t.sinCosto ? ' (' + dMoneyM(t.ventaSinCosto) + ')' : ''));
 }
 
 // ── Por línea ──
@@ -627,7 +626,7 @@ function dRpPintarProductos() {
   var todas = u.res.filas, filas = dRpOrdenar(dRpFilasFiltradas(), dRpVista.ord, dRpVista.dir);
   dRpEl('rp-prod-sub').textContent = filas.length === todas.length ? todas.length + ' producto(s)' : filas.length + ' de ' + todas.length + ' producto(s)';
   var cols = [
-    { t: 'Producto', k: 'nombre', cls: 'rp-nom', f: function(r) { return '<b>' + escHtml(r.nombre) + '</b><span class="rp-nom-sub">' + escHtml(r.clasif) + (r.bonifUnd ? ' · ' + dVpNum(r.bonifUnd, 0) + ' bonificadas' : '') + '</span>'; },
+    { t: 'Producto', k: 'nombre', cls: 'rp-nom', f: function(r) { return '<b>' + escHtml(r.nombre) + '</b><span class="rp-nom-sub">' + escHtml(r.clasif) + '</span>'; },
       p: function() { return 'TOTAL'; } },
     { t: 'Present.', k: 'pres', f: function(r) { return RentabilidadParcelar.presTxt(r.pres); }, p: function() { return ''; } },
     { t: 'Unidades', k: 'unidades', cls: 'num', f: function(r) { return dVpNum(r.unidades, 0); }, p: function(p) { return dVpNum(p.unidades, 0); } },
@@ -690,7 +689,7 @@ function dRpPintarNota() {
   if (!el || !u) return;
   var t = u.res.total, E = u.res.estados;
   var h = '<p><b>Cómo se calcula.</b> Venta neta = facturas (FV) − devoluciones (DMC), sin las líneas bonificadas (valor unitario menor a $' + VentasParcelar.VALOR_UNIT_BONIF +
-    ') ni las notas crédito. Costo = unidades netas × costo de la lista de costos; margen bruto = venta con costo − costo. Lo bonificado se muestra aparte y no resta del margen.</p>' +
+    ') ni las notas crédito. Costo = unidades netas × costo de la lista de costos; margen bruto = venta con costo − costo.</p>' +
     '<p><b>Cómo se empareja el costo.</b> Por nombre del producto (sin el código del informe, sin tildes ni espacios: «NEMATO CROP» = «NEMATOCROP») y por presentación en litros o kilos ' +
     '(500 CC = 500 ML = 0,5 L; galón = 4 L), con la presentación del informe y, si no la trae, la del nombre. Si el producto o esa presentación no están en la lista, la venta queda «Sin costo» y no entra al margen: no se estima.</p>';
   if (t.sinCosto) {
@@ -719,8 +718,7 @@ function dRpExportar() {
     [],
     ['Venta neta', r0(t.venta)], ['Venta con costo', r0(t.ventaConCosto)], ['Venta sin costo', r0(t.ventaSinCosto)], ['Cobertura (venta con costo / venta neta)', p4(t.cobertura)],
     ['Costo de lo vendido', r0(t.costo)], ['Margen bruto $', r0(t.margen)], ['Margen % (sobre la venta con costo)', p4(t.margenPct)],
-    ['Productos con costo', t.conCosto], ['Productos sin costo', t.sinCosto],
-    ['Unidades bonificadas', r2(t.bonifUnd)], ['Costo de lo bonificado', r0(t.bonifCosto)], ['Unidades bonificadas sin costo', r2(t.bonifUndSinCosto)]
+    ['Productos con costo', t.conCosto], ['Productos sin costo', t.sinCosto]
   ];
   var wsR = XLSX.utils.aoa_to_sheet(resumen);
   wsR['!cols'] = [{ wch: 40 }, { wch: 70 }];
@@ -728,8 +726,7 @@ function dRpExportar() {
     return { 'Producto': r.nombre, 'Clasificación': r.clasif, 'Unidad de negocio': r.unidad, 'Presentación (L o kg)': r.pres || '', 'Unidades netas': r2(r.unidades),
       'Venta neta': r0(r.venta), 'Precio promedio': r0(r.precioProm), 'Precio lista (mayorista)': r0(r.precioLista), 'Dif. vs lista': p4(r.difLista),
       'Costo unitario': r0(r.costoUnit), 'Costo total': r0(r.costoTotal), 'Margen $': r0(r.margen), 'Margen %': p4(r.margenPct), '% utilidad de la lista': p4(r.utilLista),
-      'Estado del costo': estadoTxt[r.estado], 'Emparejado con': r.item ? r.lista : '', 'Regla': r.regla === 'equivalencia' ? 'Equivalencia de nombre' : (r.regla ? 'Nombre' : ''),
-      'Unidades bonificadas': r2(r.bonifUnd), 'Costo de lo bonificado': r0(r.bonifCosto) };
+      'Estado del costo': estadoTxt[r.estado], 'Emparejado con': r.item ? r.lista : '', 'Regla': r.regla === 'equivalencia' ? 'Equivalencia de nombre' : (r.regla ? 'Nombre' : '') };
   });
   var lineas = R.porLinea.concat([R.totalLinea]).map(function(l) {
     return { 'Línea': l.nombre, 'Productos': l.productos, 'Productos sin costo': l.sinCosto, 'Unidades netas': r2(l.unidades), 'Venta neta': r0(l.venta), '% de la venta': p4(l.pctVenta),
@@ -737,7 +734,7 @@ function dRpExportar() {
   });
   var sinCosto = R.filas.filter(function(r) { return r.estado !== 'ok'; }).map(function(r) {
     return { 'Producto': r.nombre, 'Clasificación': r.clasif, 'Unidad de negocio': r.unidad, 'Presentación (L o kg)': r.pres || '', 'Unidades netas': r2(r.unidades), 'Venta neta': r0(r.venta),
-      'Unidades bonificadas': r2(r.bonifUnd), 'Motivo': estadoTxt[r.estado], 'La lista trae': r.disponibles.length ? r.lista + ': ' + r.disponibles.join(', ') : '' };
+      'Motivo': estadoTxt[r.estado], 'La lista trae': r.disponibles.length ? r.lista + ': ' + r.disponibles.join(', ') : '' };
   });
   var lista = RentabilidadParcelar.resumenLista(u.costos.idx, R.filas).map(function(x) {
     return { 'Línea': x.item.linea, 'Producto': x.item.producto, 'Presentación': x.item.txt, 'Litros o kg por unidad': x.item.pres, 'Costo': r2(x.item.costo),
@@ -748,7 +745,6 @@ function dRpExportar() {
     ['Criterios de la rentabilidad de PARCELAR'],
     ['Venta neta = facturas (FV) − devoluciones (DMC), sin líneas bonificadas (valor unitario menor a $' + VentasParcelar.VALOR_UNIT_BONIF + ') y sin notas crédito.'],
     ['Costo = unidades netas × costo de la lista de costos (hoja LIQUIDACION del Excel de costos). Margen bruto = venta con costo − costo. Margen % sobre la venta con costo.'],
-    ['Lo bonificado (unidades y costo) va aparte y NO resta del margen.'],
     ['Emparejar: por nombre (sin el código del informe, sin tildes, espacios ni signos) y por presentación en litros o kilos (500 CC = 500 ML = 0,5; GALON = 4; LITRO = 1).'],
     ['Equivalencias de nombre usadas: ' + RentabilidadParcelar.ALIAS_PRODUCTO.map(function(a) { return a[0] + ' = ' + (a[1] || '(se ignora)'); }).join(' · ')],
     ['La presentación sale de la columna Presentación del informe de ventas y, si no la trae, del nombre del producto.'],

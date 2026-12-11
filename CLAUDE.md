@@ -1318,12 +1318,13 @@ Decisiones del usuario:
 
 **Cuenta** (`RentabilidadParcelar.calcular`):
 - Unidad de negocio por defecto = **PARCELAR** (CARVAL, OPORTUNIDAD y GERMISEMILLAS no tienen costos en la lista; se pueden ver quitando el filtro, saldrán «Sin costo»).
-- Venta y unidades = facturas − devoluciones, **sin las líneas bonificadas** (valor unitario menor a $10) y sin notas crédito (como Indicadores). Las bonificadas se muestran aparte (unidades y costo) y **no restan del margen**.
+- Venta y unidades = facturas − devoluciones, **sin las líneas bonificadas** (valor unitario menor a $10) y sin notas crédito (como Indicadores). Las bonificadas **no restan del margen**, y **la pestaña y su Excel no muestran información de bonificados** (pedido 2026-12-11): sin tarjeta «Costo de lo bonificado», sin «· N bonificadas» bajo el producto y sin sus columnas ni filas en el Excel.
+  Solo queda la frase que define la venta neta («sin las líneas bonificadas, valor unitario menor a $10») en la nota de cálculo y en la hoja «Criterios». `RentabilidadParcelar.calcular` sigue devolviendo `bonifUnd` / `bonifCosto` / `bonifVal` por producto y en el total (ya no se pintan); para volver a mostrarlos hay que restaurar la tarjeta, el subtítulo del producto y esas columnas del Excel.
 - Margen bruto = venta con costo − costo; margen % sobre la venta con costo; con venta ≤ 0 el margen % no se calcula. Se concilia con Indicadores: venta neta de Indicadores = venta + valor simbólico de las bonificadas.
 - **Una sola lista de costos, sin vigencia por fecha**, aplicada a cualquier año; si la lista es de un año distinto al que se ve, el encabezado lo avisa. Los costos de LIQUIDACION salen de otro libro fechado 2026-12-02; la lista del Excel es del 2026-01-15.
 
 **Pantalla** (`js/rentabilidad-parcelar.js`, funciones `dRp*`; usa `dVpCargarCargas` / `dVpCargarAnio` / `dVpTabla` de `ventas-parcelar.js`, que carga ANTES, y `dashboard.js`, que la conecta en `D_TABS`, `switchDashTab`, `loadDashboard` y `buildDashboard`):
-- Filtros propios: año, desde / hasta por mes, unidad de negocio (PARCELAR) y clasificación; los filtros generales del Dashboard se ocultan. Tarjetas: venta neta, costo, margen $, margen %, venta con costo (cobertura) y costo de lo bonificado.
+- Filtros propios: año, desde / hasta por mes, unidad de negocio (PARCELAR) y clasificación; los filtros generales del Dashboard se ocultan. Tarjetas: venta neta, costo, margen $, margen % y venta con costo (cobertura).
 - «Rentabilidad por línea» (clasificación del informe) con TOTAL y % de la venta y del margen; «Rentabilidad por producto y presentación» ordenable, con búsqueda y filtro de estado (con costo / sin costo / no está en la lista / falta presentación / margen negativo),
   precio promedio contra precio de lista y utilidad real contra la de la lista; sub-pestaña «Lista de costos» con lo vendido de cada costo.
 - Excel `rentabilidad_PARCELAR_<año>_<fecha>.xlsx`: Resumen, Rentabilidad, Por línea, Sin costo, Lista de costos y Criterios (con las equivalencias usadas).
