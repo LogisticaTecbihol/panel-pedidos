@@ -1245,7 +1245,7 @@ Pedido 2026-12-10 sobre la tabla de Productos: filtrar por las columnas no numé
 - Agrupa las filas que muestra la tabla de productos, después de la búsqueda, los chips o el selector de estado y los filtros ▾.
 - Columnas: productos, litros, kilos, venta neta y % de participación con barra. Al comparar, cada celda muestra el año elegido y debajo el anterior con la variación.
 - El % es sobre la venta neta de los productos de la tabla, así que las líneas suman 100 %. Con la tabla filtrada, el TOTAL dice además qué % es del total del período.
-- Clic en una línea = filtro de Clasificación de la tabla; otro clic lo quita.
+- Clic en una línea = filtro de Clasificación de **toda la pestaña** (desde el 2026-12-14; antes solo de la tabla); otro clic lo quita.
 - Cada producto cuenta en la clasificación de la tabla (la de más líneas). Hay 4 productos con líneas en dos clasificaciones (p. ej. «IAS1 AJOAJI X LITRO»), así que el cuadro puede diferir algo de la tarjeta «Por clasificación» de arriba, que suma por línea del informe.
 
 **Filtros ▾ por columna** (`DVP_COLFIL`, `dVpColFil*`; `dVpVista.prodCol` = campo → valores marcados):
@@ -1281,6 +1281,18 @@ Pedido 2026-12-10 sobre la tabla de Productos: filtrar por las columnas no numé
 - 33 comprobaciones de comportamiento: lista, cascada, buscar + Enter, Escape, clic fuera, quitar filtros, clic en una línea, chips + lista, Estado al comparar, Excel de las dos vistas, reinicio al cambiar la comparación y escape de HTML.
 - Clics reales del ratón en la lista. 1366 px y 375 px, con la lista dentro de lo visible. Sin errores de consola.
 - **No se probó** con un usuario real.
+
+### Indicadores PARCELAR: filtrar con un clic toda la pestaña (2026-12-14)
+
+Pedido del usuario: un clic en un vendedor (en «Venta neta por vendedor y mes»), un cliente, una línea (clasificación) o un producto filtra el resto de indicadores. Sin migración.
+
+- **Dónde se hace clic**: filas de la tabla vendedor × mes, de Clientes y de Productos (con y sin comparar) y del cuadro «Por línea». Las tablas de arriba ya filtraban. Otro clic en la fila resaltada lo quita.
+- **Cliente y producto** son filtros nuevos (`dVpVista.cliente` / `.producto`, la clave en mayúsculas; `calcular` los aplica por `cliKey` / `prodKey`, así que valen para los dos años y el Excel). No tienen lista desplegable: salen como fichas
+  («Cliente: … ✕») bajo los filtros, en el encabezado del período y en el Resumen del Excel. «Limpiar», cambiar de año o que ya no existan en los datos los sueltan. Un solo valor por filtro (la única selección múltiple es la de zonas).
+- **«Por línea»** pone el filtro global de Clasificación (`dVpVista.clasif`, por línea del informe), ya no el filtro ▾ de la tabla. Con los 4 productos que tienen líneas en dos clasificaciones, la cifra filtrada puede diferir un poco de la del cuadro antes del clic.
+- La tabla donde se hace clic también queda filtrada (se ve solo lo elegido). `dVpSinSaltar` deja su tarjeta en el mismo sitio de la pantalla al repintar.
+- Probado con la página real, los dos Excel reales y Supabase simulado (48 comprobaciones: cifras contra la suma de las líneas, con y sin comparar, combinaciones, fichas, «Limpiar», Excel, cambio de año, HTML en un nombre; clics reales; 1400 y 375 px; sin errores de consola).
+  **No se probó con un usuario real.** En local, `npx serve` quita el «.html» y la página entra en bucle al login: abrir la página de prueba sin extensión.
 
 ## Dashboard: pestaña «Rentabilidad Parcelar» (costo de lo vendido por PARCELAR)
 

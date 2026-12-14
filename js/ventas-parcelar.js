@@ -308,11 +308,15 @@ var VentasParcelar = (function() {
 
   function ordenar(a) { return a.sort(function(x, y) { return sinTildes(x).localeCompare(sinTildes(y), 'es'); }); }
   function opciones(prep) {
-    var s = { meses: {}, vendedores: {}, zonas: {}, unidades: {}, clasifs: {} };
+    var s = { meses: {}, vendedores: {}, zonas: {}, unidades: {}, clasifs: {} }, clientes = {}, productos = {};
+    var tiene = Object.prototype.hasOwnProperty;
     prep.forEach(function(x) {
       s.meses[x.mes] = 1; s.vendedores[x.vendedor] = 1; s.zonas[x.zona] = 1; s.unidades[x.unidad] = 1; s.clasifs[x.clasif] = 1;
+      if (!tiene.call(clientes, x.cliKey)) clientes[x.cliKey] = x.cliente;      // clave → nombre
+      if (!tiene.call(productos, x.prodKey)) productos[x.prodKey] = x.producto;
     });
     return {
+      clientes: clientes, productos: productos,
       meses: Object.keys(s.meses).sort(),
       vendedores: ordenar(Object.keys(s.vendedores)), zonas: ordenar(Object.keys(s.zonas)),
       unidades: ordenar(Object.keys(s.unidades)), clasifs: ordenar(Object.keys(s.clasifs))
@@ -390,7 +394,8 @@ var VentasParcelar = (function() {
     });
   }
 
-  // f = { desde:'YYYY-MM', hasta:'YYYY-MM', vendedor, zona, unidad, clasif } ('' = todos; zona también puede ser una lista de zonas, [] = todas)
+  // f = { desde:'YYYY-MM', hasta:'YYYY-MM', vendedor, zona, unidad, clasif, cliente, producto } ('' = todos; zona también puede ser una lista
+  // de zonas, [] = todas; cliente y producto son la clave: el nombre en mayúsculas y sin espacios de más)
   function calcular(prep, f) {
     f = f || {};
     var zonas = listaFiltro(f.zona);
@@ -398,7 +403,8 @@ var VentasParcelar = (function() {
     var lineasSinZona = prep.filter(function(x) {
       return (!f.desde || x.mes >= f.desde) && (!f.hasta || x.mes <= f.hasta) &&
         (!f.vendedor || x.vendedor === f.vendedor) &&
-        (!f.unidad || x.unidad === f.unidad) && (!f.clasif || x.clasif === f.clasif);
+        (!f.unidad || x.unidad === f.unidad) && (!f.clasif || x.clasif === f.clasif) &&
+        (!f.cliente || x.cliKey === f.cliente) && (!f.producto || x.prodKey === f.producto);
     });
     var lineas = zonas.length ? lineasSinZona.filter(function(x) { return zonas.indexOf(x.zona) >= 0; }) : lineasSinZona;
     var accT = nuevo();
@@ -463,7 +469,8 @@ var VentasParcelar = (function() {
     }), function(c, g) { c.unidad = principal(g.ext.u || {}); c.clasif = principal(g.ext.c || {}); });
 
     return {
-      filtros: { desde: mDesde, hasta: mHasta, vendedor: f.vendedor || '', zona: zonas, unidad: f.unidad || '', clasif: f.clasif || '' },
+      filtros: { desde: mDesde, hasta: mHasta, vendedor: f.vendedor || '', zona: zonas, unidad: f.unidad || '', clasif: f.clasif || '',
+        cliente: f.cliente || '', producto: f.producto || '' },
       meses: meses, lineas: lineas, total: total, totalZonas: totalZonas,
       porMes: porMes, porVendedor: porVendedor, porZona: porZona, porZonaTodas: porZonaTodas, porUnidad: porUnidad, porClasif: porClasif,
       porCliente: porCliente, porProducto: porProducto
@@ -498,7 +505,9 @@ var VentasParcelar = (function() {
     return {
       meses: opAct.meses.slice(),
       vendedores: u(opAct.vendedores, opAnt.vendedores), zonas: u(opAct.zonas, opAnt.zonas),
-      unidades: u(opAct.unidades, opAnt.unidades), clasifs: u(opAct.clasifs, opAnt.clasifs)
+      unidades: u(opAct.unidades, opAnt.unidades), clasifs: u(opAct.clasifs, opAnt.clasifs),
+      // Si el nombre cambia de mayúsculas entre los dos años, manda el del año elegido.
+      clientes: Object.assign({}, opAnt.clientes, opAct.clientes), productos: Object.assign({}, opAnt.productos, opAct.productos)
     };
   }
 
@@ -540,7 +549,7 @@ var VentasParcelar = (function() {
     return r;
   }
 
-  // prepAct / prepAnt: filas preparadas de cada año. f: { desde, hasta (en el año de act), vendedor, zona, unidad, clasif }.
+  // prepAct / prepAnt: filas preparadas de cada año. f: { desde, hasta (en el año de act), vendedor, zona, unidad, clasif, cliente, producto }.
   // mesesAnt (opcional): meses con ventas del año anterior, para avisar los meses del rango que allá no tienen datos.
   function comparar(prepAct, prepAnt, f, anioAnt, mesesAnt) {
     f = f || {};
@@ -655,8 +664,9 @@ var dVpGen = 0;               // sube al invalidar: una carga vieja no pisa la c
 var dVpBuildTok = 0;          // el último repintado gana
 var dVpUltimo = null;         // { res, carga, anio, opciones, cmp, cargaAnt } — lo último mostrado (lo que exporta el botón)
 // comparar: año anterior con el que se compara (0 = sin comparar). cliEst / prodEst: filtro por estado en la comparación.
-// zona es una LISTA (varias zonas a la vez, [] = todas); vendedor, unidad y clasif siguen siendo un texto ('' = todos).
-var dVpVista = { anio: 0, comparar: 0, desde: '', hasta: '', vendedor: '', zona: [], unidad: '', clasif: '',
+// zona es una LISTA (varias zonas a la vez, [] = todas); vendedor, unidad, clasif, cliente y producto son un texto ('' = todos).
+// cliente y producto (la clave del nombre) solo se eligen con un clic en su tabla: no tienen lista desplegable.
+var dVpVista = { anio: 0, comparar: 0, desde: '', hasta: '', vendedor: '', zona: [], unidad: '', clasif: '', cliente: '', producto: '',
   ordCli: 'neto', dirCli: -1, ordProd: 'neto', dirProd: -1, cliEst: '', prodEst: '',
   prodCol: {} };   // filtros por columna de la tabla de productos (tipo Excel): campo → [valores marcados]
 var DVP_COLOR_ANT = '#a0aec0';   // el año con el que se compara (gris)
@@ -802,13 +812,17 @@ function dVpCalcularYPintar() {
   [['vendedor', 'vendedores'], ['unidad', 'unidades'], ['clasif', 'clasifs']].forEach(function(p) {
     if (dVpVista[p[0]] && op[p[1]].indexOf(dVpVista[p[0]]) < 0) dVpVista[p[0]] = '';
   });
+  [['cliente', 'clientes'], ['producto', 'productos']].forEach(function(p) {
+    if (dVpVista[p[0]] && !Object.prototype.hasOwnProperty.call(op[p[1]], dVpVista[p[0]])) dVpVista[p[0]] = '';
+  });
   // De las zonas elegidas se sueltan las que ya no existen en los datos (otra carga, otro año).
   dVpVista.zona = VentasParcelar.listaFiltro(dVpVista.zona).filter(function(z) { return op.zonas.indexOf(z) >= 0; });
   // Rango sin «Desde / Hasta» elegidos: todo el año; comparando, solo los meses que tienen ventas en los dos años.
   var comun = datosAnt ? VentasParcelar.rangoComun(op.meses, datosAnt.opciones.meses) : null;
   var desde = dVpVista.desde || (comun && (!dVpVista.hasta || comun.desde <= dVpVista.hasta) ? comun.desde : op.meses[0]) || '';
   var hasta = dVpVista.hasta || (comun && comun.hasta >= desde ? comun.hasta : op.meses[op.meses.length - 1]) || '';
-  var f = { desde: desde, hasta: hasta, vendedor: dVpVista.vendedor, zona: dVpVista.zona, unidad: dVpVista.unidad, clasif: dVpVista.clasif };
+  var f = { desde: desde, hasta: hasta, vendedor: dVpVista.vendedor, zona: dVpVista.zona, unidad: dVpVista.unidad, clasif: dVpVista.clasif,
+    cliente: dVpVista.cliente, producto: dVpVista.producto };
   var cmp = datosAnt ? VentasParcelar.comparar(datos.prep, datosAnt.prep, f, dVpVista.comparar, datosAnt.opciones.meses) : null;
   var res = cmp ? cmp.act : VentasParcelar.calcular(datos.prep, f);
   dVpUltimo = { res: res, carga: carga, anio: dVpVista.anio, opciones: op,
@@ -843,9 +857,12 @@ function dVpPintarChip() {
   if (f.zona.length) filtros.push((f.zona.length === 1 ? 'zona ' : 'zonas ') + dVpZonaTxt(f.zona, ''));
   if (f.unidad) filtros.push('unidad ' + f.unidad);
   if (f.clasif) filtros.push(f.clasif);
+  if (f.cliente) filtros.push('cliente ' + dVpNombreFiltro('cliente', f.cliente));
+  if (f.producto) filtros.push('producto ' + dVpNombreFiltro('producto', f.producto));
   var rango = dVpRangoTxt(f) + (u.cmp ? ' vs. ' + dVpRangoTxt(u.cmp.filtrosAnt) : '');
-  var h = '<span class="dash-range-chip">📅 ' + escHtml(rango) + ' · <span class="emp">PARCELAR</span> · por fecha del documento' +
-    (filtros.length ? ' · ' + escHtml(filtros.join(' · ')) : '') + '</span>';
+  // El texto va en UN solo <span>: la ficha es flex y, con filtros largos (nombres de cliente o producto), partiría el texto en columnas.
+  var h = '<span class="dash-range-chip"><span>📅 ' + escHtml(rango) + ' · <span class="emp">PARCELAR</span> · por fecha del documento' +
+    (filtros.length ? ' · ' + escHtml(filtros.join(' · ')) : '') + '</span></span>';
   function infoCarga(c, pref) {
     return '<div class="vp-carga">' + pref + 'Datos cargados ' + (c.creado_en ? 'el ' + escHtml(dVpFechaHora(c.creado_en)) : '') +
       (c.creado_por_nombre ? ' por ' + escHtml(c.creado_por_nombre) : '') +
@@ -863,6 +880,13 @@ function dVpPintarChip() {
       ': ' + (u.cmp.faltanAnt.length === 1 ? 'ese mes se compara' : 'esos meses se comparan') + ' contra cero.</div>';
   }
   el.innerHTML = h;
+}
+
+// Nombre para mostrar del cliente o producto filtrado (el filtro guarda la clave).
+function dVpNombreFiltro(campo, clave) {
+  var op = dVpUltimo && dVpUltimo.opciones;
+  var mapa = op ? op[campo === 'cliente' ? 'clientes' : 'productos'] : null;
+  return (mapa && mapa[clave]) || clave;
 }
 
 // Zonas elegidas como texto, en orden alfabético («Gualiva, Llanos»); vacio = lo que se muestra si no hay ninguna.
@@ -889,7 +913,12 @@ function dVpPintarFiltros() {
     }).join('');
   };
   var zsel = VentasParcelar.listaFiltro(v.zona);
-  var hayFiltro = v.desde || v.hasta || v.vendedor || zsel.length || v.unidad || v.clasif;
+  var hayFiltro = v.desde || v.hasta || v.vendedor || zsel.length || v.unidad || v.clasif || v.cliente || v.producto;
+  // Cliente y producto no tienen lista: se muestran como fichas que se quitan con un clic.
+  var fichas = [['cliente', 'Cliente'], ['producto', 'Producto']].filter(function(p) { return !!v[p[0]]; }).map(function(p) {
+    return '<button type="button" class="vp-chipcmp activa" data-campo="' + p[0] + '" onclick="dVpQuitarFiltro(this.dataset.campo, this)" title="Quitar este filtro">' +
+      p[1] + ': <b>' + escHtml(dVpNombreFiltro(p[0], v[p[0]])) + '</b> ✕</button>';
+  }).join('');
   // Con varias zonas elegidas (desde la tabla «Por zona») la lista muestra «Varias zonas (n)»; elegir una de la lista deja solo esa.
   var zonaOpts = (zsel.length > 1 ? '<option value="__varias" selected hidden>Varias zonas (' + zsel.length + ')</option>' : '') +
     dVpOpts(op.zonas, zsel.length === 1 ? zsel[0] : '', 'Todas');
@@ -913,7 +942,8 @@ function dVpPintarFiltros() {
     '<div class="fg"><label>Zona</label><select onchange="dVpFiltro(\'zona\', this.value)">' + zonaOpts + '</select></div>' +
     '<div class="fg"><label>Unidad de negocio</label><select onchange="dVpFiltro(\'unidad\', this.value)">' + dVpOpts(op.unidades, v.unidad, 'Todas') + '</select></div>' +
     '<div class="fg"><label>Clasificación</label><select onchange="dVpFiltro(\'clasif\', this.value)">' + dVpOpts(op.clasifs, v.clasif, 'Todas') + '</select></div>' +
-    '<button type="button" class="vp-limpiar" onclick="dVpLimpiar()"' + (hayFiltro ? '' : ' disabled') + '>✕ Limpiar</button>';
+    '<button type="button" class="vp-limpiar" onclick="dVpLimpiar()"' + (hayFiltro ? '' : ' disabled') + '>✕ Limpiar</button>' +
+    (fichas ? '<div class="vp-activos">' + fichas + '</div>' : '');
 }
 
 function dVpFiltro(campo, valor) {
@@ -924,14 +954,14 @@ function dVpFiltro(campo, valor) {
   dVpCalcularYPintar();
 }
 function dVpLimpiar() {
-  ['desde', 'hasta', 'vendedor', 'unidad', 'clasif'].forEach(function(k) { dVpVista[k] = ''; });
+  ['desde', 'hasta', 'vendedor', 'unidad', 'clasif', 'cliente', 'producto'].forEach(function(k) { dVpVista[k] = ''; });
   dVpVista.zona = [];
   dVpVista.prodCol = {}; dVpColFilCerrar();
   dVpCalcularYPintar();
 }
 function dVpCambiarAnio(a) {
   dVpVista.anio = Number(a) || 0;
-  ['desde', 'hasta', 'vendedor', 'unidad', 'clasif'].forEach(function(k) { dVpVista[k] = ''; });
+  ['desde', 'hasta', 'vendedor', 'unidad', 'clasif', 'cliente', 'producto'].forEach(function(k) { dVpVista[k] = ''; });
   dVpVista.zona = [];
   if (dVpVista.comparar >= dVpVista.anio) dVpVista.comparar = 0;   // solo contra un año anterior
   dVpVista.prodCol = {}; dVpColFilCerrar();
@@ -943,9 +973,17 @@ function dVpCambiarComparar(a) {
   dVpVista.cliEst = ''; dVpVista.prodEst = ''; dVpVista.prodCol = {}; dVpColFilCerrar();
   buildVentasParcelarDash();
 }
-// Clic en una fila de vendedor / zona / unidad / clasificación: filtra por ella (otro clic la suelta).
+// Un clic cambia un filtro y repinta todo. Lo de arriba se encoge o crece, así que la tarjeta donde se hizo clic se deja en el mismo
+// sitio de la pantalla (si no, la página «salta»).
+function dVpSinSaltar(el, pintar) {
+  var card = el && el.closest ? el.closest('.dash-card') : null;
+  var antes = card ? card.getBoundingClientRect().top : 0;
+  pintar();
+  if (card) window.scrollBy({ top: card.getBoundingClientRect().top - antes, behavior: 'instant' });
+}
+// Clic en una fila de vendedor / zona / unidad / clasificación / cliente / producto: filtra TODA la pestaña por ella (otro clic la suelta).
 // En ZONA cada clic suma o quita esa zona de la selección (se pueden elegir varias a la vez; pedido 2026-12-11).
-function dVpFiltrarPor(campo, valor) {
+function dVpFiltrarPor(campo, valor, el) {
   if (campo === 'zona') {
     var z = VentasParcelar.listaFiltro(dVpVista.zona), i = z.indexOf(valor);
     if (i >= 0) z.splice(i, 1); else z.push(valor);
@@ -953,11 +991,21 @@ function dVpFiltrarPor(campo, valor) {
   } else {
     dVpVista[campo] = dVpVista[campo] === valor ? '' : valor;
   }
-  dVpCalcularYPintar();
+  dVpSinSaltar(el, dVpCalcularYPintar);
 }
-function dVpQuitarZonas() {
+function dVpQuitarZonas(el) {
   dVpVista.zona = [];
-  dVpCalcularYPintar();
+  dVpSinSaltar(el, dVpCalcularYPintar);
+}
+function dVpQuitarFiltro(campo, el) {
+  dVpVista[campo] = '';
+  dVpSinSaltar(el, dVpCalcularYPintar);
+}
+// Subtítulo de una tarjeta que filtra con clic: el texto, la pista y, si hay filtro, el botón para quitarlo.
+function dVpSubFiltro(texto, pista, campo) {
+  return escHtml(texto) + ' · ' + pista + (dVpVista[campo]
+    ? ' <button type="button" class="vp-sel-quitar" data-campo="' + campo + '" onclick="dVpQuitarFiltro(this.dataset.campo, this)">✕ Quitar filtro</button>'
+    : '');
 }
 
 // ── Comparación: formatos ──
@@ -1143,7 +1191,7 @@ var DVP_DIMS = {
 // Subtítulo de la tarjeta «Por zona»: cuántas zonas hay y, si hay selección, cuántas y el botón para quitarla.
 function dVpSubZonas(n, nSel) {
   return n + ' · clic en las zonas que quieras ver' + (nSel
-    ? ' · <b>' + nSel + ' elegida' + (nSel === 1 ? '' : 's') + '</b> <button type="button" class="vp-sel-quitar" onclick="dVpQuitarZonas()">✕ Quitar selección</button>'
+    ? ' · <b>' + nSel + ' elegida' + (nSel === 1 ? '' : 's') + '</b> <button type="button" class="vp-sel-quitar" onclick="dVpQuitarZonas(this)">✕ Quitar selección</button>'
     : '');
 }
 // Atributos de una fila que filtra al hacer clic. multi: la fila suma o quita su zona de la selección (nSel = cuántas hay elegidas).
@@ -1153,7 +1201,7 @@ function dVpFilaFiltroAttrs(campo, r, activa, multi, nSel) {
       : nSel ? 'Sumar «' + r.nombre + '» a la selección' : 'Ver solo ' + r.nombre + ' (clic en otras zonas para sumarlas)')
     : (activa ? 'Quitar el filtro' : 'Ver solo ' + r.nombre);
   return ' class="vp-fila-filtro' + (activa ? ' activa' : '') + '" data-campo="' + campo + '" data-valor="' + escHtml(r.clave) +
-    '" onclick="dVpFiltrarPor(this.dataset.campo, this.dataset.valor)" title="' + escHtml(tit) + '"';
+    '" onclick="dVpFiltrarPor(this.dataset.campo, this.dataset.valor, this)" title="' + escHtml(tit) + '"';
 }
 // Casilla de la zona (solo visual: el clic lo recoge la fila).
 function dVpCasillaZona(r, activa) {
@@ -1280,8 +1328,8 @@ function dVpPintarVendMes() {
   var u = dVpUltimo, el = document.getElementById('vp-vendmes');
   if (!el || !u) return;
   var subVM = document.getElementById('vp-vendmes-sub');
-  if (subVM) subVM.textContent = 'millones de pesos · pasa el cursor para ver el valor exacto' +
-    (u.cmp ? ' · solo ' + u.anio + ' (la comparación por vendedor está arriba)' : '');
+  if (subVM) subVM.innerHTML = dVpSubFiltro('millones de pesos · pasa el cursor para ver el valor exacto' +
+    (u.cmp ? ' · solo ' + u.anio + ' (la comparación por vendedor está arriba)' : ''), 'clic en un vendedor para filtrar', 'vendedor');
   var meses = u.res.meses, vs = u.res.porVendedor, t = u.res.total;
   if (!vs.length) { el.innerHTML = '<div class="vp-vacio">Sin datos con estos filtros</div>'; return; }
   var totMes = {};
@@ -1290,7 +1338,7 @@ function dVpPintarVendMes() {
   var h = '<table class="mini-table vp-table vp-matriz"><thead><tr><th>Vendedor</th>' +
     meses.map(function(m) { return '<th class="num">' + VentasParcelar.mesCorto(m) + '</th>'; }).join('') + '<th class="num">Total</th></tr></thead><tbody>';
   vs.forEach(function(v) {
-    h += '<tr><td><span class="vp-nombre" title="' + escHtml(v.nombre) + '">' + escHtml(v.nombre) + '</span></td>' +
+    h += '<tr' + dVpFilaFiltroAttrs('vendedor', v, dVpVista.vendedor === v.clave) + '><td><span class="vp-nombre" title="' + escHtml(v.nombre) + '">' + escHtml(v.nombre) + '</span></td>' +
       meses.map(function(m) { return '<td class="num">' + celda(v.porMes[m] || 0) + '</td>'; }).join('') +
       '<td class="num"><b>' + celda(v.neto) + '</b></td></tr>';
   });
@@ -1374,6 +1422,10 @@ function dVpEstado(tipo, k, desdeSelector) {
   if (tipo === 'cli') dVpPintarClientes(); else dVpPintarProductos();
 }
 
+// Atributos de las filas de las tablas de clientes y de productos (sirven con y sin comparación).
+function dVpFilaCliente(r) { return dVpFilaFiltroAttrs('cliente', r, dVpVista.cliente === r.clave); }
+function dVpFilaProducto(r) { return dVpFilaFiltroAttrs('producto', r, dVpVista.producto === r.clave); }
+
 function dVpPintarClientesCmp(el) {
   var u = dVpUltimo, c = u.cmp, y = u.anioAnt, ya = u.anio;
   if (DVP_COLS_CMP_CLI.indexOf(dVpVista.ordCli) < 0) { dVpVista.ordCli = 'neto'; dVpVista.dirCli = -1; }
@@ -1382,7 +1434,8 @@ function dVpPintarClientesCmp(el) {
   var base = dVpFiltroEstado(c.porCliente, dVpVista.cliEst);
   var lista = dVpOrdenarLista(dVpBuscar(base, q, ['nombre', 'vendedor', 'zona']), dVpVista.ordCli, dVpVista.dirCli);
   var sub = document.getElementById('vp-cli-sub');
-  if (sub) sub.textContent = (q || dVpVista.cliEst ? lista.length + ' de ' : '') + c.porCliente.length + ' cliente(s) en ' + y + ' o ' + ya;
+  if (sub) sub.innerHTML = dVpSubFiltro((q || dVpVista.cliEst ? lista.length + ' de ' : '') + c.porCliente.length + ' cliente(s) en ' + y + ' o ' + ya,
+    'clic en un cliente para filtrar', 'cliente');
   var cols = [
     { t: 'Cliente', k: 'nombre', f: function(r) { return '<span class="vp-nombre vp-ancho" title="' + escHtml(r.nombre) + '">' + escHtml(r.nombre) + '</span>'; } },
     { t: 'Vendedor', k: 'vendedor', f: function(r) { return '<span class="vp-nombre" title="' + escHtml(r.vendedor) + '">' + escHtml(r.vendedor) + '</span>'; } },
@@ -1394,7 +1447,8 @@ function dVpPintarClientesCmp(el) {
     { t: 'Estado', k: 'estado', f: function(r) { return dVpEstHtml(r, ya); } },
     { t: 'Última compra', k: 'ultFecha', cls: 'num', f: function(r) { return r.ultFecha ? escHtml(fmtDate(r.ultFecha)) : '—'; } }
   ];
-  el.innerHTML = dVpTabla(cols, lista, null, { orden: { k: dVpVista.ordCli, dir: dVpVista.dirCli }, onSort: 'dVpOrdenCli', cls: 'vp-cmp-tabla' });
+  el.innerHTML = dVpTabla(cols, lista, null, { orden: { k: dVpVista.ordCli, dir: dVpVista.dirCli }, onSort: 'dVpOrdenCli', cls: 'vp-cmp-tabla',
+    filaAttrs: dVpFilaCliente });
 }
 
 function dVpPintarProductosCmp(el) {
@@ -1409,7 +1463,8 @@ function dVpPintarProductosCmp(el) {
   dVpPintarLinea(filtrada, !!(q || dVpVista.prodEst || hayCol), { act: c.act.total.neto, ant: c.ant.total.neto, anioAct: ya, anioAnt: y });
   var lista = dVpOrdenarLista(filtrada, dVpVista.ordProd, dVpVista.dirProd);
   var sub = document.getElementById('vp-prod-sub');
-  if (sub) sub.textContent = (q || dVpVista.prodEst || hayCol ? lista.length + ' de ' : '') + c.porProducto.length + ' producto(s) en ' + y + ' o ' + ya;
+  if (sub) sub.innerHTML = dVpSubFiltro((q || dVpVista.prodEst || hayCol ? lista.length + ' de ' : '') + c.porProducto.length + ' producto(s) en ' + y + ' o ' + ya,
+    'clic en un producto para filtrar', 'producto');
   var cols = [
     { t: 'Producto', k: 'nombre', fil: 'nombre', f: function(r) { return '<span class="vp-nombre vp-ancho" title="' + escHtml(r.nombre) + '">' + escHtml(r.nombre) + '</span>'; } },
     { t: 'Unidad', k: 'unidad', fil: 'unidad', f: function(r) { return escHtml(r.unidad); } },
@@ -1423,7 +1478,8 @@ function dVpPintarProductosCmp(el) {
     { t: 'Var. %', k: 'var', cls: 'num', f: function(r) { return dVpVarHtml(r.var); } },
     { t: 'Estado', k: 'estado', fil: 'estado', f: function(r) { return dVpEstHtml(r, ya, DVP_EST_TXT_PROD); } }
   ];
-  el.innerHTML = dVpTabla(cols, lista, null, { orden: { k: dVpVista.ordProd, dir: dVpVista.dirProd }, onSort: 'dVpOrdenProd', cls: 'vp-cmp-tabla', colFil: 'prod' });
+  el.innerHTML = dVpTabla(cols, lista, null, { orden: { k: dVpVista.ordProd, dir: dVpVista.dirProd }, onSort: 'dVpOrdenProd', cls: 'vp-cmp-tabla', colFil: 'prod',
+    filaAttrs: dVpFilaProducto });
   dVpColFilBoton('prod');
 }
 
@@ -1436,7 +1492,7 @@ function dVpPintarClientes() {
   var q = (document.getElementById('vp-cli-q') || {}).value || '';
   var lista = dVpOrdenarLista(dVpBuscar(u.res.porCliente, q, ['nombre', 'vendedor', 'zona']), dVpVista.ordCli, dVpVista.dirCli);
   var sub = document.getElementById('vp-cli-sub');
-  if (sub) sub.textContent = (q ? lista.length + ' de ' : '') + u.res.porCliente.length + ' cliente(s)';
+  if (sub) sub.innerHTML = dVpSubFiltro((q ? lista.length + ' de ' : '') + u.res.porCliente.length + ' cliente(s)', 'clic en un cliente para filtrar', 'cliente');
   var cols = [
     { t: 'Cliente', k: 'nombre', f: function(r) { return '<span class="vp-nombre vp-ancho" title="' + escHtml(r.nombre) + '">' + escHtml(r.nombre) + '</span>'; } },
     { t: 'Vendedor', k: 'vendedor', f: function(r) { return '<span class="vp-nombre" title="' + escHtml(r.vendedor) + '">' + escHtml(r.vendedor) + '</span>'; } },
@@ -1449,7 +1505,7 @@ function dVpPintarClientes() {
     { t: 'Última compra', k: 'ultFecha', cls: 'num', f: function(r) { return r.ultFecha ? escHtml(fmtDate(r.ultFecha)) : '—'; } },
     { t: 'Meses con compra', k: 'nMeses', cls: 'num', f: function(r) { return dVpNum(r.nMeses, 0); } }
   ];
-  el.innerHTML = dVpTabla(cols, lista, null, { orden: { k: dVpVista.ordCli, dir: dVpVista.dirCli }, onSort: 'dVpOrdenCli' });
+  el.innerHTML = dVpTabla(cols, lista, null, { orden: { k: dVpVista.ordCli, dir: dVpVista.dirCli }, onSort: 'dVpOrdenCli', filaAttrs: dVpFilaCliente });
 }
 
 function dVpPintarProductos() {
@@ -1466,7 +1522,7 @@ function dVpPintarProductos() {
   dVpPintarLinea(filtrada, !!(q || hayCol), { act: u.res.total.neto, anioAct: u.anio });
   var lista = dVpOrdenarLista(filtrada, dVpVista.ordProd, dVpVista.dirProd);
   var sub = document.getElementById('vp-prod-sub');
-  if (sub) sub.textContent = (q || hayCol ? lista.length + ' de ' : '') + u.res.porProducto.length + ' producto(s)';
+  if (sub) sub.innerHTML = dVpSubFiltro((q || hayCol ? lista.length + ' de ' : '') + u.res.porProducto.length + ' producto(s)', 'clic en un producto para filtrar', 'producto');
   var cols = [
     { t: 'Producto', k: 'nombre', fil: 'nombre', f: function(r) { return '<span class="vp-nombre vp-ancho" title="' + escHtml(r.nombre) + '">' + escHtml(r.nombre) + '</span>'; } },
     { t: 'Unidad', k: 'unidad', fil: 'unidad', f: function(r) { return escHtml(r.unidad); } },
@@ -1478,7 +1534,7 @@ function dVpPintarProductos() {
     { t: 'Precio prom.', k: 'precioProm', cls: 'num', f: function(r) { return r.precioProm == null ? '—' : dVpMoney(r.precioProm); } },
     { t: 'Clientes', k: 'clientes', cls: 'num', f: function(r) { return dVpNum(r.clientes, 0); } }
   ];
-  el.innerHTML = dVpTabla(cols, lista, null, { orden: { k: dVpVista.ordProd, dir: dVpVista.dirProd }, onSort: 'dVpOrdenProd', colFil: 'prod' });
+  el.innerHTML = dVpTabla(cols, lista, null, { orden: { k: dVpVista.ordProd, dir: dVpVista.dirProd }, onSort: 'dVpOrdenProd', colFil: 'prod', filaAttrs: dVpFilaProducto });
   dVpColFilBoton('prod');
 }
 
@@ -1669,8 +1725,6 @@ function dVpPintarLinea(filas, filtrada, totales) {
   if (!el) return;
   var R = VentasParcelar.resumenLinea(filas), cmp = !!totales.anioAnt, ya = totales.anioAct, y = totales.anioAnt;
   dVpLineaUlt = R.grupos;
-  var selCl = (dVpVista.prodCol || {}).clasif;
-  var activa = Array.isArray(selCl) && selCl.length === 1 ? selCl[0] : null;
   var maxPct = R.grupos.reduce(function(m, g) { return Math.max(m, g.act.pct || 0); }, 0) || 1;
   function sub(txt) { return '<div class="vp-sub">' + txt + '</div>'; }
   function antTxt(v, fmt) { return sub(y + ': ' + fmt(v)); }
@@ -1704,13 +1758,14 @@ function dVpPintarLinea(filas, filtrada, totales) {
   });
   var sinMed = R.total.act.sinMed, sinMedAnt = R.total.ant ? R.total.ant.sinMed : 0;
   var h = '<div class="vp-linea-tit"><b>📊 Por línea (clasificación)</b> <span class="vp-sub">' +
-    (filtrada ? 'con los filtros de la tabla · ' : '') + 'litros y kilos vendidos netos, sin bonificadas · % sobre la venta neta de los productos de la tabla · clic en una línea para filtrar la tabla</span></div>' +
+    (filtrada ? 'con los filtros de la tabla · ' : '') + 'litros y kilos vendidos netos, sin bonificadas · % sobre la venta neta de los productos de la tabla · clic en una línea para filtrar toda la pestaña</span></div>' +
     dVpTabla(cols, R.grupos, R.grupos.length ? R.total : null, {
       cls: cmp ? 'vp-cmp-tabla vp-linea-tabla' : 'vp-linea-tabla',
       filaAttrs: function(g) {
         var i = R.grupos.indexOf(g);
-        return ' class="vp-fila-filtro' + (activa === g.nombre ? ' activa' : '') + '" onclick="dVpLineaFiltrar(' + i + ')" title="' +
-          (activa === g.nombre ? 'Quitar el filtro de la tabla' : 'Ver solo esta línea en la tabla') + '"';
+        var activa = dVpVista.clasif === g.clave;
+        return ' class="vp-fila-filtro' + (activa ? ' activa' : '') + '" onclick="dVpLineaFiltrar(' + i + ', this)" title="' +
+          escHtml(activa ? 'Quitar el filtro' : 'Ver solo ' + g.nombre) + '"';
       }
     });
   if (nSin || sinMed || sinMedAnt) {
@@ -1720,15 +1775,10 @@ function dVpPintarLinea(filas, filtrada, totales) {
   }
   el.innerHTML = h;
 }
-// Clic en una línea del resumen: deja la tabla solo con esa clasificación (otro clic lo quita).
-function dVpLineaFiltrar(i) {
+// Clic en una línea del resumen: filtra toda la pestaña por esa clasificación, igual que «Por clasificación» (otro clic lo quita).
+function dVpLineaFiltrar(i, el) {
   var g = dVpLineaUlt[i];
-  if (!g) return;
-  var f = dVpVista.prodCol = dVpVista.prodCol || {};
-  if (Array.isArray(f.clasif) && f.clasif.length === 1 && f.clasif[0] === g.nombre) delete f.clasif;
-  else f.clasif = [g.nombre];
-  dVpColFilCerrar();
-  dVpPintarProductos();
+  if (g) dVpFiltrarPor('clasif', g.clave, el);
 }
 
 
@@ -1745,6 +1795,8 @@ function dVpPintarNota() {
     '<b>Unidades y litros</b> son netos de devoluciones; los litros salen de la columna LITROS (presentación × cantidad), vacía en lo que no se vende por litro.</p>' +
     '<p><b>Clientes con compra</b>: con al menos una factura en el período. <b>Ticket promedio</b> = facturado ÷ número de facturas. <b>Precio prom.</b> = valor facturado ÷ unidades facturadas, sin bonificadas.' +
     (t.otros ? ' Otros documentos (ni FV, ni DMC, ni notas crédito): ' + dVpMoney(t.otros) + ', incluidos en la venta neta.' : '') + '</p>' +
+    '<p><b>Filtrar con un clic</b>: en un vendedor, zona, unidad de negocio, clasificación o línea, cliente o producto, todos los indicadores y el Excel quedan solo con lo elegido; ' +
+    'otro clic lo quita. Los filtros ▾ de columna y los buscadores siguen afectando solo a su tabla.</p>' +
     '<p>«Fertilización foliar» se unió con «Fertilizante foliar» (son la misma clasificación escrita de dos formas en el informe).</p>' +
     '<p><b>Por línea (clasificación)</b>, sobre la tabla de productos: suma los productos que muestra la tabla (búsqueda, estado y filtros ▾ de columna) agrupados por su clasificación. ' +
     'Los litros salen de la columna LITROS del informe; para los productos que no la traen, y para los <b>kilos</b> (el informe no los trae), se lee la presentación del nombre ' +
@@ -1754,7 +1806,7 @@ function dVpPintarNota() {
 }
 function dVpNotaCmp(u) {
   var y = u.anioAnt, ya = u.anio;
-  return '<p><b>Comparación ' + ya + ' contra ' + y + '.</b> Se toman los <b>mismos meses</b> en los dos años y los mismos filtros (vendedor, zona, unidad, clasificación). ' +
+  return '<p><b>Comparación ' + ya + ' contra ' + y + '.</b> Se toman los <b>mismos meses</b> en los dos años y los mismos filtros (vendedor, zona, unidad, clasificación, cliente, producto). ' +
     'Sin «Desde / Hasta» elegidos, solo los meses que tienen ventas cargadas en los dos años (hoy ' + escHtml(dVpRangoTxt(u.cmp.filtros)) + ' contra ' + escHtml(dVpRangoTxt(u.cmp.filtrosAnt)) + '). ' +
     '<b>Var. %</b> = (' + ya + ' − ' + y + ') ÷ ' + y + '; si en ' + y + ' fue cero o negativa no se calcula (—). En devoluciones, subir sale en rojo. ' +
     '<b>Acumulado</b>: la venta neta sumada desde el primer mes del rango.</p>' +
@@ -1795,6 +1847,7 @@ function dVpExportar() {
     ['Indicadores de ventas · PARCELAR'],
     ['Período (fecha del documento)', dVpRangoTxt(f)],
     ['Vendedor', f.vendedor || 'Todos'], ['Zona', dVpZonaTxt(f.zona, 'Todas')], ['Unidad de negocio', f.unidad || 'Todas'], ['Clasificación', f.clasif || 'Todas'],
+    ['Cliente', f.cliente ? dVpNombreFiltro('cliente', f.cliente) : 'Todos'], ['Producto', f.producto ? dVpNombreFiltro('producto', f.producto) : 'Todos'],
     ['Datos cargados', u.carga ? (dVpFechaHora(u.carga.creado_en) + (u.carga.creado_por_nombre ? ' por ' + u.carga.creado_por_nombre : '') + (u.carga.Archivo ? ' · ' + u.carga.Archivo : '')) : ''],
     ['Generado', new Date().toLocaleString('es-CO')],
     [],
@@ -1889,6 +1942,7 @@ function dVpExportarCmp() {
     ['Indicadores de ventas · PARCELAR · comparación ' + ya + ' contra ' + y],
     ['Período ' + ya, dVpRangoTxt(f)], ['Período ' + y, dVpRangoTxt(C.filtrosAnt)],
     ['Vendedor', f.vendedor || 'Todos'], ['Zona', dVpZonaTxt(f.zona, 'Todas')], ['Unidad de negocio', f.unidad || 'Todas'], ['Clasificación', f.clasif || 'Todas'],
+    ['Cliente', f.cliente ? dVpNombreFiltro('cliente', f.cliente) : 'Todos'], ['Producto', f.producto ? dVpNombreFiltro('producto', f.producto) : 'Todos'],
     ['Datos ' + ya, u.carga ? (dVpFechaHora(u.carga.creado_en) + (u.carga.Archivo ? ' · ' + u.carga.Archivo : '')) : ''],
     ['Datos ' + y, u.cargaAnt ? (dVpFechaHora(u.cargaAnt.creado_en) + (u.cargaAnt.Archivo ? ' · ' + u.cargaAnt.Archivo : '')) : ''],
     ['Generado', new Date().toLocaleString('es-CO')],
