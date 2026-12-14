@@ -1343,6 +1343,13 @@ function getLinesFor(c) {
   return _linesIndex[k] || [];
 }
 
+// «Facturado» es una línea entregada que además ya tiene factura: para bloquearla,
+// contarla y pintarla vale lo mismo que «Entregado».
+function _lineaEntregada(estado) {
+  var e = norm(estado || '');
+  return e === 'entregado' || e === 'facturado';
+}
+
 function derivedStatus(lines) {
   if (!lines.length) return 'Recibido';
   var fac = lines.filter(function(l) { return norm(l.Estado_Entrega) === 'facturado'; }).length;
@@ -2074,7 +2081,7 @@ function renderTable() {
     var enGestion = e2 === 'Abierto' || e2 === 'Bloqueado por cartera' || e2 === 'Pendiente de aprobación';
     if (st === 'Recibido' && enGestion) sRec++;
     else if (st === 'Parcial' && enGestion) sPar++;
-    if (st === 'Entregado' || ((st === 'Recibido' || st === 'Parcial') && e2 === 'Cerrado')) sEnt++;
+    if (_lineaEntregada(st) || ((st === 'Recibido' || st === 'Parcial') && e2 === 'Cerrado')) sEnt++;
   });
   document.getElementById('s-rec').textContent = sRec;
   document.getElementById('s-par').textContent = sPar;
@@ -2123,7 +2130,7 @@ function renderTable() {
     var lineCount = c._cLines || 0;
     var badge = est === 'Recibido' ? 'b-rec' : est === 'Parcial' ? 'b-par' : est === 'Alistado' ? 'b-alistado' : est === 'Facturado' ? 'b-fac' : 'b-ent';
     var badge2 = est2 === 'Abierto' ? 'b-abierto' : est2 === 'Alistado' ? 'b-alistado' : est2 === 'Cerrado' ? 'b-cerrado' : est2 === 'Bloqueado por cartera' ? 'b-bloqueado' : est2 === 'Pendiente de aprobación' ? 'b-pendiente-aprob' : est2 === 'Entregado por proveedor' ? 'b-entregado-prov' : 'b-anulado';
-    var done = est === 'Entregado' || est === 'Alistado';
+    var done = _lineaEntregada(est) || est === 'Alistado';
     var idx = c._idx;
     var rowKey = keyOf(c.Nombre_Empresa, c.Consecutivo, c.Cliente);
     var modPend = isPedidoModificadoPendiente(rowKey, c._ModTs);
@@ -2426,8 +2433,8 @@ async function openDetail(idx) {
       var rawEst = (l.Estado_Entrega || '').trim();
       var estL = (!rawEst || norm(rawEst) === 'recibido') ? (entregada > 0 ? 'Parcial' : 'Recibido') : rawEst;
       var badgeL = norm(estL) === 'recibido' ? 'b-rec' : norm(estL) === 'parcial' ? 'b-par' : norm(estL) === 'alistado' ? 'b-alistado' : norm(estL) === 'facturado' ? 'b-fac' : 'b-ent';
-      var done = norm(estL) === 'entregado' || norm(estL) === 'alistado';
-      var lockEntregado = norm(rawEst) === 'entregado' && !AUTH.isAdmin();
+      var done = _lineaEntregada(estL) || norm(estL) === 'alistado';
+      var lockEntregado = _lineaEntregada(rawEst) && !AUTH.isAdmin();
       var lockCant = !AUTH.hasModule('pedidos_editar_cantidad');
       var lockAttr = lockEntregado ? ' disabled' : '';
       var lockStyle = lockEntregado ? ';background:#f7fafc;opacity:0.7' : '';
@@ -2912,7 +2919,7 @@ document.addEventListener('input', function(e) {
 
 function updateDetailLine(i) {
   var dl = detailWorkingLines[i];
-  if (dl && norm(dl.Estado_Entrega || '') === 'entregado' && !AUTH.isAdmin()) return;
+  if (dl && _lineaEntregada(dl.Estado_Entrega) && !AUTH.isAdmin()) return;
   if (!AUTH.hasModule('pedidos_editar_cantidad')) return;
   var cants = document.querySelectorAll('.md-cant');
   var vunis = document.querySelectorAll('.md-vuni');
@@ -3155,6 +3162,8 @@ async function _guardarFacturaRemision(remision, numFactura, fechaFactura) {
   try {
     var lineIds = detailWorkingLines.map(function(l) { return l.__row; }).filter(Boolean);
     if (!lineIds.length) return;
+    // Antes del await: la ventana puede cerrarse (o abrir otra orden) mientras guarda.
+    var orden = consecs[activeIdx], lineas = detailWorkingLines;
     try {
       await _escribirFacturaEntregas(remision, numFactura, fechaFactura, lineIds);
     } catch (e) {
@@ -3165,35 +3174,55 @@ async function _guardarFacturaRemision(remision, numFactura, fechaFactura) {
     }
     (window._facturaGuardadaDetail || (window._facturaGuardadaDetail = {}))[remision] =
       { num_factura: numFactura, fecha_factura: fechaFactura };
-    for (var i = 0; i < detailWorkingLines.length; i++) {
-      var dl = detailWorkingLines[i];
-      if (!dl._entregas || !dl._entregas.length) continue;
-      var tieneEntregas = dl._entregas.some(function(e) { return (e.remision || '').trim(); });
-      if (!tieneEntregas) continue;
-      var todasFacturadas = dl._entregas.every(function(e) {
-        if (!(e.remision || '').trim()) return true;
-        return (e._num_factura || '').trim() !== '' && (e._fecha_factura || '').trim() !== '';
-      });
-      var estadoActual = norm(dl.Estado_Entrega);
-      if (todasFacturadas && (estadoActual === 'entregado' || estadoActual === 'alistado')) {
-        dl.Estado_Entrega = 'Facturado';
-        await _sb.from('Pedidos').update({ Estado_Entrega: 'Facturado', modificado_por: _uid() }).eq('id', dl.__row);
-      } else if (!todasFacturadas && estadoActual === 'facturado') {
-        var todasRem = dl._entregas.every(function(e) { return (e.remision || '').trim() !== ''; });
-        dl.Estado_Entrega = todasRem ? 'Entregado' : 'Alistado';
-        await _sb.from('Pedidos').update({ Estado_Entrega: dl.Estado_Entrega, modificado_por: _uid() }).eq('id', dl.__row);
-      }
-      // Refresh badge
-      var badgeEl = document.querySelector('#m-lines tr:nth-child(' + (i+1) + ') .badge');
-      if (badgeEl) {
-        var est = (dl.Estado_Entrega || '').trim();
-        badgeEl.textContent = est;
-        badgeEl.className = 'badge ' + (norm(est) === 'recibido' ? 'b-rec' : norm(est) === 'parcial' ? 'b-par' : norm(est) === 'alistado' ? 'b-alistado' : norm(est) === 'facturado' ? 'b-fac' : 'b-ent');
-      }
-    }
+    await _actualizarEstadoFacturado(remision, lineIds, orden, lineas);
   } catch (e) {
     console.error('Error guardando factura:', e);
     showToast('Error al guardar factura: ' + e.message, '#e74c3c');
+  }
+}
+
+// Pasa a «Facturado» (o lo quita) las líneas entregadas que salieron en esa remisión. Se decide con
+// las facturas que están en la base, no solo con las digitadas en esta ventana.
+async function _actualizarEstadoFacturado(remision, lineIds, orden, lineas) {
+  var res = await _sb.from('EntregasPedido').select('remision,num_factura,fecha_factura').in('pedido_id', lineIds);
+  if (res.error) throw res.error;
+  var facturadas = {};
+  (res.data || []).forEach(function(r) {
+    if ((r.num_factura || '').trim() && (r.fecha_factura || '').trim()) facturadas[(r.remision || '').trim()] = true;
+  });
+  var cambio = false;
+  for (var i = 0; i < lineas.length; i++) {
+    var dl = lineas[i];
+    var rems = (dl._entregas || []).map(function(e) { return (e.remision || '').trim(); }).filter(Boolean);
+    if (rems.indexOf(remision) === -1) continue;
+    var todas = rems.every(function(r) { return facturadas[r]; });
+    var actual = norm(dl.Estado_Entrega);
+    var nuevo = '';
+    if (todas && (actual === 'entregado' || actual === 'alistado')) {
+      nuevo = 'Facturado';
+    } else if (!todas && actual === 'facturado') {
+      nuevo = rems.length === dl._entregas.length ? 'Entregado' : 'Alistado';
+    }
+    if (!nuevo) continue;
+    var up = await _sb.from('Pedidos').update({ Estado_Entrega: nuevo, modificado_por: _uid() }).eq('id', dl.__row).select('id');
+    if (up.error || !up.data || !up.data.length) {
+      showToast('La factura se guardó, pero la línea no pasó a «' + nuevo + '»' +
+        (up.error ? ': ' + up.error.message : ' (sin permiso para cambiar el pedido).'), '#c0392b', 9000);
+      continue;
+    }
+    dl.Estado_Entrega = nuevo;
+    cambio = true;
+    // La lista de atrás usa sus propias copias de las líneas: se actualizan para que no quede vieja.
+    getLinesFor(orden).forEach(function(l) { if (l.__row === dl.__row) l.Estado_Entrega = nuevo; });
+    var badgeEl = document.querySelector('#m-lines tr:nth-child(' + (i+1) + ') .badge');
+    if (badgeEl && lineas === detailWorkingLines) {
+      badgeEl.textContent = nuevo;
+      badgeEl.className = 'badge ' + (nuevo === 'Facturado' ? 'b-fac' : nuevo === 'Alistado' ? 'b-alistado' : 'b-ent');
+    }
+  }
+  if (cambio) {
+    orden._cStatus = derivedStatus(getLinesFor(orden));
+    renderTable();
   }
 }
 
@@ -4530,7 +4559,7 @@ async function guardarTodo() {
   var cants = [].slice.call(document.querySelectorAll('.md-cant'));
   var vunis = [].slice.call(document.querySelectorAll('.md-vuni'));
   detailWorkingLines.forEach(function(l, i) {
-    if (norm(l.Estado_Entrega || '') === 'entregado' && !AUTH.isAdmin()) return;
+    if (_lineaEntregada(l.Estado_Entrega) && !AUTH.isAdmin()) return;
     l.Producto = prods[i] ? prods[i].value.trim() : l.Producto;
     l.Presentacion = press[i] ? press[i].value.trim() : l.Presentacion;
     l.Cantidad = Number(cants[i] && cants[i].value) || 0;
@@ -4620,7 +4649,7 @@ async function guardarTodo() {
   var _rowIds = detailWorkingLines.map(function(l) { return l && l.__row; }).filter(Boolean);
   if (_rowIds.length) {
     var _freshRes = await _sb.from('Pedidos')
-      .select('id,Cant_Entregada,Remisiones,Fecha_Ult_Entrega')
+      .select('id,Cant_Entregada,Estado_Entrega,Remisiones,Fecha_Ult_Entrega')
       .in('id', _rowIds);
     if (_freshRes.error) {
       showToast('No se pudo verificar el estado actual del pedido antes de guardar. Intenta de nuevo.', '#e74c3c');
@@ -4633,6 +4662,7 @@ async function guardarTodo() {
       var f = _freshByRow[l.__row];
       if (!f) return;
       l._entregas = parseEntregas(f.Remisiones, Number(f.Cant_Entregada) || 0, f.Fecha_Ult_Entrega);
+      if (f.Estado_Entrega) l.Estado_Entrega = f.Estado_Entrega;
     });
   }
 
@@ -4690,7 +4720,9 @@ async function guardarTodo() {
     var _ent = _mergePorIdx[i] || [];
     if (pedida > 0 && entregada >= pedida) {
       var todasRemision = _ent.length > 0 && _ent.every(function(e) { return (e.remision || '').trim() !== ''; });
-      l.Estado_Entrega = todasRemision ? 'Entregado' : 'Alistado';
+      // Guardar el pedido no toca la facturación: una línea ya «Facturado» sin entregas nuevas sigue así.
+      var yaFacturada = norm(l.Estado_Entrega || '') === 'facturado' && !_nuevasPorIdx[i];
+      l.Estado_Entrega = yaFacturada ? 'Facturado' : (todasRemision ? 'Entregado' : 'Alistado');
     } else if (entregada > 0) {
       l.Estado_Entrega = 'Parcial';
     } else {
@@ -5250,7 +5282,7 @@ async function agregarNuevaLinea() {
 async function removeDetailLine(i) {
   var l = detailWorkingLines[i];
   if (!l || !l.__row) return;
-  if (norm(l.Estado_Entrega || '') === 'entregado' && !AUTH.isAdmin()) {
+  if (_lineaEntregada(l.Estado_Entrega) && !AUTH.isAdmin()) {
     showToast('Solo el administrador puede eliminar líneas entregadas', '#e74c3c');
     return;
   }
@@ -5346,7 +5378,7 @@ function renderEditLines() {
   tbody.innerHTML = editWorkingLines.map(function(l, i) {
     var _origAttr = (l.__row && _edProdOrig[l.__row] !== undefined) ? ' data-prod-orig="' + escHtml(_edProdOrig[l.__row]) + '"' : '';
     var locked = (Number(l.Cant_Entregada)||0) > 0;
-    var lockEntregado = norm(l.Estado_Entrega || '') === 'entregado' && !AUTH.isAdmin();
+    var lockEntregado = _lineaEntregada(l.Estado_Entrega) && !AUTH.isAdmin();
     var lockCant = !AUTH.hasModule('pedidos_editar_cantidad');
     var disAttr = lockEntregado ? ' disabled' : '';
     var disBg = lockEntregado ? ';background:#f7fafc;opacity:0.7' : '';
@@ -5389,7 +5421,7 @@ function renderEditLines() {
   if (productosCache && editIdx !== null) {
     var emp = consecs[editIdx].Nombre_Empresa;
     [].slice.call(document.querySelectorAll('.ed-prod')).forEach(function(input, i) {
-      var lockEntregado = editWorkingLines[i] && norm(editWorkingLines[i].Estado_Entrega || '') === 'entregado' && !AUTH.isAdmin();
+      var lockEntregado = editWorkingLines[i] && _lineaEntregada(editWorkingLines[i].Estado_Entrega) && !AUTH.isAdmin();
       if (lockEntregado) return;
       edProdACs.push(initAutocomplete(input, {
         items: function() { return _prodItemsAC(emp); },
@@ -5454,7 +5486,7 @@ function addEditLine() {
 
 function removeEditLine(i) {
   var l = editWorkingLines[i];
-  if (l && norm(l.Estado_Entrega || '') === 'entregado' && !AUTH.isAdmin()) {
+  if (l && _lineaEntregada(l.Estado_Entrega) && !AUTH.isAdmin()) {
     showToast('Solo el administrador puede modificar líneas entregadas', '#e74c3c');
     return;
   }
@@ -5505,7 +5537,12 @@ async function saveEdit() {
   }
 
   editWorkingLines.forEach(function(l, i) {
-    if (norm(l.Estado_Entrega || '') === 'entregado' && !AUTH.isAdmin()) return;
+    if (_lineaEntregada(l.Estado_Entrega) && !AUTH.isAdmin()) {
+      // Bloqueada: no se edita, pero su estado es el de la base (pudo quedar «Facturado»).
+      var actual = l.__row ? _edFreshByRow[l.__row] : null;
+      if (actual && actual.Estado_Entrega) l.Estado_Entrega = actual.Estado_Entrega;
+      return;
+    }
     var remInput = rems[i] ? rems[i].value.trim() : '';
     var remSinTocar = remInput === (l.Remisiones || '').trim();
     var fresh = l.__row ? _edFreshByRow[l.__row] : null;

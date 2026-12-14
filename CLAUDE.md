@@ -1483,5 +1483,10 @@ y los usuarios contables pasaron a ese rol el 28/08. Su UPDATE afectaba 0 filas 
 - **Pantalla** (`js/pedidos.js`): las dos vías de guardado usan `_escribirFacturaEntregas`, que pide las filas devueltas y, sin ninguna, avisa en rojo (`_avisarFacturaNoGuardada`), vuelve a lo guardado y en el detalle NO marca «Facturado».
   Un UPDATE filtrado por RLS no da error: **comprueba siempre las filas afectadas.**
 - **Sigue sin poderse** (decisión pendiente): las remisiones sin fila en `EntregasPedido` (anteriores a agosto de 2026) no tienen dónde guardar la factura; `gerente_iaso` no tiene permiso.
-- **Sin corregir** (anterior a este cambio): el detalle solo pasa la línea a «Facturado» si las facturas de TODAS sus remisiones se digitan en la misma apertura (usa `e._num_factura`, que no se carga de la base).
+- **Estado «Facturado»** (corregido el mismo día): se ponía y se perdía a los segundos (en la auditoría, 32 de 32 veces desde octubre). Al guardar el pedido, la pantalla y `editar_pedido_completo` lo reemplazaban por «Entregado»,
+  y el detalle solo lo ponía si todas las facturas se digitaban en la misma apertura. Ahora:
+  - `_actualizarEstadoFacturado` decide con las facturas que están en la base; `guardarTodo` y «Editar» releen el estado y lo conservan.
+  - `editar_pedido_completo` conserva «Facturado» si la línea sigue completa (migración `editar_pedido_conserva_facturado` + `_rollback`, **aplicada el 2026-12-14**; cambia solo esa rama del CASE). **Si reescribes la función, consérvala.**
+  - «Facturado» bloquea, cuenta y pinta igual que «Entregado» (`_lineaEntregada`). **Al comparar el estado de una línea usa ese helper**, no `=== 'entregado'`.
+- **Despachos no cambia el estado del pedido** (solo guarda la factura): decisión pendiente. Tampoco se pasaron a «Facturado» las líneas que ya tenían factura guardada.
 - Probado: en la base con transacciones revertidas (usuarios reales simulados) y la página real con Supabase simulado. **No probado** con la sesión de un usuario contable.
