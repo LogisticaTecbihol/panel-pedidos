@@ -1296,6 +1296,19 @@ Pedido del usuario: un clic en un vendedor (en «Venta neta por vendedor y mes»
 
 **Nota al pie sin las bonificadas** (2026-12-14, pedido del usuario; `ventas-parcelar.js?v=20261214b`): `dVpPintarNota` ya no las explica ni las menciona. El cálculo no cambió, y las tarjetas («+ N bonificadas»), el cuadro «Por línea» y el Excel las siguen mostrando.
 
+### Indicadores PARCELAR: filtro cruzado por mes (2026-12-14)
+
+Pedido del usuario. Decisiones: **varios meses a la vez** (como las zonas) y el gráfico y la tabla por mes **siguen mostrando todo el rango, con los elegidos resaltados**. Sin migración.
+
+- **Dónde se hace clic**: cualquier punto de la franja de un mes en el gráfico «Ventas por mes», la fila de la tabla (con casilla) o el encabezado del mes en «Venta neta por vendedor y mes» (clic en una fila de vendedor sigue filtrando
+  por vendedor). Se quita con otro clic, la ficha «Mes: … ✕», «✕ Quitar selección» / «✕ Quitar meses» o «✕ Limpiar».
+- **Estado**: `dVpVista.meses` = lista de `'YYYY-MM'` dentro del rango «Desde / Hasta» (los que quedan fuera se sueltan). Comparando, los mismos meses del año anterior (`comparar` los lleva de año).
+- **Cálculo** (`calcular`, `f.meses`): todo sale de las líneas de esos meses, salvo `porMesTodas` / `totalMeses` (gráfico y tabla) y `matriz` (vendedor × mes: todas las columnas; el total de cada vendedor es lo elegido), que no
+  llevan el filtro de mes, igual que `porZonaTodas` con las zonas. `porMes` / `meses` = solo los elegidos (Excel). Con meses elegidos, la tabla por mes suma la fila «SELECCIÓN (n)»; el acumulado de pantalla es el de todo el rango y el del Excel, el de lo elegido.
+- **`dMixedChart`** (`dashboard.js`, compartido): dos opciones nuevas y opcionales, `activos` por serie (atenúa barras) y `opts.onClick(índice)`. Los demás gráficos no cambian. El clic se aplaza con `setTimeout` porque repintar destruye el gráfico.
+- Probado con la página real, los dos Excel reales y Supabase simulado (clics reales en el gráfico; cifras contra la suma de las líneas; 150 combinaciones de filtros contra el cálculo publicado; comparación, Excel, 375 px; sin errores de consola).
+  **No se probó con un usuario real.**
+
 ## Dashboard: pestaña «Rentabilidad Parcelar» (costo de lo vendido por PARCELAR)
 
 Pedido 2026-12-11 con `INFORME DE COSTO PARCELAR OK.xlsx` (lista de costos de PARCELAR: hojas `COSTO ` y `LIQUIDACION `, 23 productos). Pestaña nueva del Dashboard (`dashboard.html`, botón «💰 Rentabilidad Parcelar» junto a «Indicadores PARCELAR»)

@@ -394,44 +394,62 @@ var VentasParcelar = (function() {
     });
   }
 
-  // f = { desde:'YYYY-MM', hasta:'YYYY-MM', vendedor, zona, unidad, clasif, cliente, producto } ('' = todos; zona también puede ser una lista
-  // de zonas, [] = todas; cliente y producto son la clave: el nombre en mayúsculas y sin espacios de más)
+  // f = { desde:'YYYY-MM', hasta:'YYYY-MM', meses, vendedor, zona, unidad, clasif, cliente, producto } ('' = todos; zona y meses también pueden
+  // ser listas, [] = todos; meses = los 'YYYY-MM' elegidos con clic dentro del rango; cliente y producto son la clave: el nombre en
+  // mayúsculas y sin espacios de más)
   function calcular(prep, f) {
     f = f || {};
-    var zonas = listaFiltro(f.zona);
-    // Todo menos la zona: sirve para la tabla «Por zona», que sigue mostrando TODAS las zonas aunque se elijan algunas (si no, no se podrían sumar más).
-    var lineasSinZona = prep.filter(function(x) {
+    var zonas = listaFiltro(f.zona), sel = listaFiltro(f.meses).sort();
+    var base = prep.filter(function(x) {
       return (!f.desde || x.mes >= f.desde) && (!f.hasta || x.mes <= f.hasta) &&
         (!f.vendedor || x.vendedor === f.vendedor) &&
         (!f.unidad || x.unidad === f.unidad) && (!f.clasif || x.clasif === f.clasif) &&
         (!f.cliente || x.cliKey === f.cliente) && (!f.producto || x.prodKey === f.producto);
     });
-    var lineas = zonas.length ? lineasSinZona.filter(function(x) { return zonas.indexOf(x.zona) >= 0; }) : lineasSinZona;
+    // Zona y mes admiten varias opciones y sus tablas siguen mostrando TODAS (si no, no se podrían sumar más): «sin zona» alimenta
+    // «Por zona» y «sin mes», el «mes a mes». Cada una sí lleva el filtro de la otra.
+    var deZona = function(x) { return zonas.indexOf(x.zona) >= 0; };
+    var deMes = function(x) { return sel.indexOf(x.mes) >= 0; };
+    var lineasSinZona = sel.length ? base.filter(deMes) : base;
+    var lineasSinMes = zonas.length ? base.filter(deZona) : base;
+    var lineas = sel.length ? lineasSinMes.filter(deMes) : lineasSinMes;
     var accT = nuevo();
     lineas.forEach(function(x) { sumar(accT, x); });
     var total = cerrar(accT, accT.neto);
     var T = accT.neto;
 
     // Meses del rango (con los vacíos)
-    var meses = [];
-    var mDesde = f.desde || (lineas.length ? lineas.reduce(function(a, x) { return x.mes < a ? x.mes : a; }, '9999-99') : '');
-    var mHasta = f.hasta || (lineas.length ? lineas.reduce(function(a, x) { return x.mes > a ? x.mes : a; }, '') : '');
+    var mesesRango = [];
+    var mDesde = f.desde || (lineasSinMes.length ? lineasSinMes.reduce(function(a, x) { return x.mes < a ? x.mes : a; }, '9999-99') : '');
+    var mHasta = f.hasta || (lineasSinMes.length ? lineasSinMes.reduce(function(a, x) { return x.mes > a ? x.mes : a; }, '') : '');
     if (mDesde && mHasta && mDesde <= mHasta) {
       var y = Number(mDesde.slice(0, 4)), mo = Number(mDesde.slice(5, 7));
       for (var guard = 0; guard < 240; guard++) {
         var k = y + '-' + String(mo).padStart(2, '0');
         if (k > mHasta) break;
-        meses.push(k);
+        mesesRango.push(k);
         mo++; if (mo > 12) { mo = 1; y++; }
       }
     }
+    var enSel = function(m) { return !sel.length || sel.indexOf(m) >= 0; };
+    var meses = mesesRango.filter(enSel);
+    // Mes a mes de TODO el rango (para el gráfico y la tabla de pantalla) y el total de ese universo. porMes = solo los elegidos.
+    var totalMeses = total;
+    if (sel.length) {
+      var accM = nuevo();
+      lineasSinMes.forEach(function(x) { sumar(accM, x); });
+      totalMeses = cerrar(accM, accM.neto);
+    }
     var gm = {};
-    agrupar(lineas, 'mes').forEach(function(g) { gm[g.clave] = g; });
-    var porMes = meses.map(function(m) { var c = cerrar(gm[m] ? gm[m].acc : nuevo(), T); c.mes = m; c.nombre = mesTxt(m); return c; });
-    porMes.forEach(function(c, i) {
-      var prev = i > 0 ? porMes[i - 1] : null;
+    agrupar(lineasSinMes, 'mes').forEach(function(g) { gm[g.clave] = g; });
+    var porMesTodas = mesesRango.map(function(m) {
+      var c = cerrar(gm[m] ? gm[m].acc : nuevo(), totalMeses.neto); c.mes = c.clave = m; c.nombre = mesTxt(m); return c;
+    });
+    porMesTodas.forEach(function(c, i) {
+      var prev = i > 0 ? porMesTodas[i - 1] : null;
       c.varPct = prev && prev.neto ? (c.neto - prev.neto) / Math.abs(prev.neto) : null;
     });
+    var porMes = porMesTodas.filter(function(c) { return enSel(c.mes); });
 
     function cerrarGrupos(grupos, post) {
       return grupos.map(function(g) {
@@ -455,6 +473,15 @@ var VentasParcelar = (function() {
         var c = cerrar(g.acc, accZ.neto); c.clave = g.clave; c.nombre = g.nombre; return c;
       }).sort(porNetoDesc);
     }
+    // «Vendedor por mes» de pantalla: todas las columnas del rango (las elegidas se resaltan); el total de cada vendedor es lo elegido.
+    var matriz = porVendedor;
+    if (sel.length) {
+      var netoSel = {};
+      porVendedor.forEach(function(v) { netoSel[v.clave] = v.neto; });
+      matriz = agrupar(lineasSinMes, 'vendedor', null, porMesDe).map(function(g) {
+        return { clave: g.clave, nombre: g.nombre, porMes: g.ext.pm || {}, neto: netoSel[g.clave] || 0 };
+      }).sort(porNetoDesc);
+    }
     var porUnidad = cerrarGrupos(agrupar(lineas, 'unidad'));
     var porClasif = cerrarGrupos(agrupar(lineas, 'clasif'));
     var porCliente = cerrarGrupos(agrupar(lineas, 'cliKey', 'cliente', function(g, x) {
@@ -469,10 +496,10 @@ var VentasParcelar = (function() {
     }), function(c, g) { c.unidad = principal(g.ext.u || {}); c.clasif = principal(g.ext.c || {}); });
 
     return {
-      filtros: { desde: mDesde, hasta: mHasta, vendedor: f.vendedor || '', zona: zonas, unidad: f.unidad || '', clasif: f.clasif || '',
+      filtros: { desde: mDesde, hasta: mHasta, meses: sel, vendedor: f.vendedor || '', zona: zonas, unidad: f.unidad || '', clasif: f.clasif || '',
         cliente: f.cliente || '', producto: f.producto || '' },
-      meses: meses, lineas: lineas, total: total, totalZonas: totalZonas,
-      porMes: porMes, porVendedor: porVendedor, porZona: porZona, porZonaTodas: porZonaTodas, porUnidad: porUnidad, porClasif: porClasif,
+      meses: meses, mesesRango: mesesRango, lineas: lineas, total: total, totalZonas: totalZonas, totalMeses: totalMeses,
+      porMes: porMes, porMesTodas: porMesTodas, matriz: matriz, porVendedor: porVendedor, porZona: porZona, porZonaTodas: porZonaTodas, porUnidad: porUnidad, porClasif: porClasif,
       porCliente: porCliente, porProducto: porProducto
     };
   }
@@ -549,26 +576,31 @@ var VentasParcelar = (function() {
     return r;
   }
 
-  // prepAct / prepAnt: filas preparadas de cada año. f: { desde, hasta (en el año de act), vendedor, zona, unidad, clasif, cliente, producto }.
+  // prepAct / prepAnt: filas preparadas de cada año. f: { desde, hasta, meses (en el año de act), vendedor, zona, unidad, clasif, cliente, producto }.
   // mesesAnt (opcional): meses con ventas del año anterior, para avisar los meses del rango que allá no tienen datos.
   function comparar(prepAct, prepAnt, f, anioAnt, mesesAnt) {
     f = f || {};
     var act = calcular(prepAct, f);
-    var fAnt = Object.assign({}, f, { desde: mesEnAnio(act.filtros.desde, anioAnt), hasta: mesEnAnio(act.filtros.hasta, anioAnt) });
+    var fAnt = Object.assign({}, f, { desde: mesEnAnio(act.filtros.desde, anioAnt), hasta: mesEnAnio(act.filtros.hasta, anioAnt),
+      meses: listaFiltro(f.meses).map(function(m) { return mesEnAnio(m, anioAnt); }) });
     var ant = calcular(prepAnt, fAnt);
 
-    var pmAnt = {};
-    ant.porMes.forEach(function(c) { pmAnt[c.mes.slice(5)] = c; });
-    var acum = 0, acumAnt = 0;
-    var porMes = act.porMes.map(function(c) {
-      var mm = c.mes.slice(5), b = pmAnt[mm] || cerrar(nuevo(), 0);
-      acum += c.neto; acumAnt += b.neto;
-      return {
-        mm: mm, mes: c.mes, mesAnt: mesEnAnio(c.mes, anioAnt), nombre: mesNombre(mm), act: c, ant: b,
-        neto: c.neto, netoAnt: b.neto, dif: c.neto - b.neto, var: variacion(c.neto, b.neto),
-        acum: acum, acumAnt: acumAnt, varAcum: variacion(acum, acumAnt)
-      };
-    });
+    function cruzarMeses(listaAct, listaAnt) {
+      var pmAnt = {};
+      listaAnt.forEach(function(c) { pmAnt[c.mes.slice(5)] = c; });
+      var acum = 0, acumAnt = 0;
+      return listaAct.map(function(c) {
+        var mm = c.mes.slice(5), b = pmAnt[mm] || cerrar(nuevo(), 0);
+        acum += c.neto; acumAnt += b.neto;
+        return {
+          mm: mm, mes: c.mes, clave: c.mes, mesAnt: mesEnAnio(c.mes, anioAnt), nombre: mesNombre(mm), act: c, ant: b,
+          neto: c.neto, netoAnt: b.neto, dif: c.neto - b.neto, var: variacion(c.neto, b.neto),
+          acum: acum, acumAnt: acumAnt, varAcum: variacion(acum, acumAnt)
+        };
+      });
+    }
+    var porMes = cruzarMeses(act.porMes, ant.porMes);
+    var porMesTodas = cruzarMeses(act.porMesTodas, ant.porMesTodas);
 
     var conMesAnt = {};
     (mesesAnt || []).forEach(function(m) { conMesAnt[m] = 1; });
@@ -587,7 +619,7 @@ var VentasParcelar = (function() {
     return {
       anioAct: Number(String(act.filtros.desde || '').slice(0, 4)) || null, anioAnt: Number(anioAnt),
       act: act, ant: ant, filtros: act.filtros, filtrosAnt: ant.filtros, faltanAnt: faltanAnt,
-      porMes: porMes,
+      porMes: porMes, porMesTodas: porMesTodas,
       porVendedor: cruzar(act.porVendedor, ant.porVendedor),
       porZona: cruzar(act.porZona, ant.porZona),
       porZonaTodas: cruzar(act.porZonaTodas, ant.porZonaTodas),
@@ -666,7 +698,7 @@ var dVpUltimo = null;         // { res, carga, anio, opciones, cmp, cargaAnt } �
 // comparar: año anterior con el que se compara (0 = sin comparar). cliEst / prodEst: filtro por estado en la comparación.
 // zona es una LISTA (varias zonas a la vez, [] = todas); vendedor, unidad, clasif, cliente y producto son un texto ('' = todos).
 // cliente y producto (la clave del nombre) solo se eligen con un clic en su tabla: no tienen lista desplegable.
-var dVpVista = { anio: 0, comparar: 0, desde: '', hasta: '', vendedor: '', zona: [], unidad: '', clasif: '', cliente: '', producto: '',
+var dVpVista = { anio: 0, comparar: 0, desde: '', hasta: '', meses: [], vendedor: '', zona: [], unidad: '', clasif: '', cliente: '', producto: '',
   ordCli: 'neto', dirCli: -1, ordProd: 'neto', dirProd: -1, cliEst: '', prodEst: '',
   prodCol: {} };   // filtros por columna de la tabla de productos (tipo Excel): campo → [valores marcados]
 var DVP_COLOR_ANT = '#a0aec0';   // el año con el que se compara (gris)
@@ -821,7 +853,9 @@ function dVpCalcularYPintar() {
   var comun = datosAnt ? VentasParcelar.rangoComun(op.meses, datosAnt.opciones.meses) : null;
   var desde = dVpVista.desde || (comun && (!dVpVista.hasta || comun.desde <= dVpVista.hasta) ? comun.desde : op.meses[0]) || '';
   var hasta = dVpVista.hasta || (comun && comun.hasta >= desde ? comun.hasta : op.meses[op.meses.length - 1]) || '';
-  var f = { desde: desde, hasta: hasta, vendedor: dVpVista.vendedor, zona: dVpVista.zona, unidad: dVpVista.unidad, clasif: dVpVista.clasif,
+  // De los meses elegidos con clic se sueltan los que quedan fuera del rango.
+  dVpVista.meses = VentasParcelar.listaFiltro(dVpVista.meses).filter(function(m) { return m >= desde && m <= hasta; });
+  var f = { desde: desde, hasta: hasta, meses: dVpVista.meses, vendedor: dVpVista.vendedor, zona: dVpVista.zona, unidad: dVpVista.unidad, clasif: dVpVista.clasif,
     cliente: dVpVista.cliente, producto: dVpVista.producto };
   var cmp = datosAnt ? VentasParcelar.comparar(datos.prep, datosAnt.prep, f, dVpVista.comparar, datosAnt.opciones.meses) : null;
   var res = cmp ? cmp.act : VentasParcelar.calcular(datos.prep, f);
@@ -841,8 +875,14 @@ function dVpCalcularYPintar() {
   dVpPintarNota();
 }
 
+// «marzo, agosto 2026» (todos los meses elegidos son del mismo año).
+function dVpMesesTxt(meses) {
+  var p = meses.map(function(m) { return VentasParcelar.mesTxt(m).split(' '); });
+  return p.map(function(x) { return x[0]; }).join(', ') + ' ' + p[p.length - 1][1];
+}
 function dVpRangoTxt(f) {
   if (!f.desde) return 'Sin datos';
+  if (f.meses && f.meses.length) return dVpMesesTxt(f.meses);
   if (f.desde === f.hasta) return VentasParcelar.mesTxt(f.desde);
   var a = VentasParcelar.mesTxt(f.desde).split(' '), b = VentasParcelar.mesTxt(f.hasta).split(' ');
   return a[1] === b[1] ? a[0] + ' – ' + b[0] + ' ' + b[1] : a.join(' ') + ' – ' + b.join(' ');
@@ -913,11 +953,16 @@ function dVpPintarFiltros() {
     }).join('');
   };
   var zsel = VentasParcelar.listaFiltro(v.zona);
-  var hayFiltro = v.desde || v.hasta || v.vendedor || zsel.length || v.unidad || v.clasif || v.cliente || v.producto;
+  var hayFiltro = v.desde || v.hasta || v.meses.length || v.vendedor || zsel.length || v.unidad || v.clasif || v.cliente || v.producto;
   // Cliente y producto no tienen lista: se muestran como fichas que se quitan con un clic.
   var fichas = [['cliente', 'Cliente'], ['producto', 'Producto']].filter(function(p) { return !!v[p[0]]; }).map(function(p) {
     return '<button type="button" class="vp-chipcmp activa" data-campo="' + p[0] + '" onclick="dVpQuitarFiltro(this.dataset.campo, this)" title="Quitar este filtro">' +
       p[1] + ': <b>' + escHtml(dVpNombreFiltro(p[0], v[p[0]])) + '</b> ✕</button>';
+  }).join('') +
+  // Una ficha por cada mes elegido con clic (la ficha lo quita de la selección).
+  v.meses.slice().sort().map(function(m) {
+    return '<button type="button" class="vp-chipcmp activa" data-valor="' + m + '" onclick="dVpFiltrarPor(\'meses\', this.dataset.valor, this)" title="Quitar este mes">' +
+      'Mes: <b>' + escHtml(VentasParcelar.mesTxt(m)) + '</b> ✕</button>';
   }).join('');
   // Con varias zonas elegidas (desde la tabla «Por zona») la lista muestra «Varias zonas (n)»; elegir una de la lista deja solo esa.
   var zonaOpts = (zsel.length > 1 ? '<option value="__varias" selected hidden>Varias zonas (' + zsel.length + ')</option>' : '') +
@@ -955,14 +1000,14 @@ function dVpFiltro(campo, valor) {
 }
 function dVpLimpiar() {
   ['desde', 'hasta', 'vendedor', 'unidad', 'clasif', 'cliente', 'producto'].forEach(function(k) { dVpVista[k] = ''; });
-  dVpVista.zona = [];
+  dVpVista.zona = []; dVpVista.meses = [];
   dVpVista.prodCol = {}; dVpColFilCerrar();
   dVpCalcularYPintar();
 }
 function dVpCambiarAnio(a) {
   dVpVista.anio = Number(a) || 0;
   ['desde', 'hasta', 'vendedor', 'unidad', 'clasif', 'cliente', 'producto'].forEach(function(k) { dVpVista[k] = ''; });
-  dVpVista.zona = [];
+  dVpVista.zona = []; dVpVista.meses = [];
   if (dVpVista.comparar >= dVpVista.anio) dVpVista.comparar = 0;   // solo contra un año anterior
   dVpVista.prodCol = {}; dVpColFilCerrar();
   buildVentasParcelarDash();
@@ -982,12 +1027,12 @@ function dVpSinSaltar(el, pintar) {
   if (card) window.scrollBy({ top: card.getBoundingClientRect().top - antes, behavior: 'instant' });
 }
 // Clic en una fila de vendedor / zona / unidad / clasificación / cliente / producto: filtra TODA la pestaña por ella (otro clic la suelta).
-// En ZONA cada clic suma o quita esa zona de la selección (se pueden elegir varias a la vez; pedido 2026-12-11).
+// En ZONA y en MESES cada clic suma o quita de la selección (se pueden elegir varios a la vez; pedidos 2026-12-11 y 2026-12-14).
 function dVpFiltrarPor(campo, valor, el) {
-  if (campo === 'zona') {
-    var z = VentasParcelar.listaFiltro(dVpVista.zona), i = z.indexOf(valor);
+  if (campo === 'zona' || campo === 'meses') {
+    var z = VentasParcelar.listaFiltro(dVpVista[campo]), i = z.indexOf(valor);
     if (i >= 0) z.splice(i, 1); else z.push(valor);
-    dVpVista.zona = z;
+    dVpVista[campo] = z;
   } else {
     dVpVista[campo] = dVpVista[campo] === valor ? '' : valor;
   }
@@ -996,6 +1041,23 @@ function dVpFiltrarPor(campo, valor, el) {
 function dVpQuitarZonas(el) {
   dVpVista.zona = [];
   dVpSinSaltar(el, dVpCalcularYPintar);
+}
+function dVpQuitarMeses(el) {
+  dVpVista.meses = [];
+  dVpSinSaltar(el, dVpCalcularYPintar);
+}
+// Clic en un mes del gráfico: lo suma o quita. Se aplaza porque repintar destruye el gráfico que está atendiendo el clic.
+function dVpClicMes(meses) {
+  return function(i) {
+    var m = meses[i];
+    if (m) setTimeout(function() { dVpFiltrarPor('meses', m, document.getElementById('cv-vp-mes')); }, 0);
+  };
+}
+// Subtítulo de «Ventas por mes»: la pista y, si hay meses elegidos, cuántos y el botón para quitarlos.
+function dVpSubMeses(texto, nSel) {
+  return escHtml(texto) + ' · clic en los meses que quieras ver' + (nSel
+    ? ' · <b>' + nSel + ' elegido' + (nSel === 1 ? '' : 's') + '</b> <button type="button" class="vp-sel-quitar" onclick="dVpQuitarMeses(this)">✕ Quitar selección</button>'
+    : '');
 }
 function dVpQuitarFiltro(campo, el) {
   dVpVista[campo] = '';
@@ -1084,19 +1146,22 @@ function dVpPintarMes() {
   var u = dVpUltimo;
   if (!u) return;
   if (u.cmp) { dVpPintarMesCmp(); return; }
-  var pm = u.res.porMes, t = u.res.total;
+  // Siempre todos los meses del rango, con los elegidos resaltados (así se pueden sumar más).
+  var pm = u.res.porMesTodas, t = u.res.totalMeses, sel = dVpVista.meses;
+  var elegido = function(r) { return sel.indexOf(r.mes) >= 0; };
   var cv = document.getElementById('cv-vp-mes');
   if (cv) cv.setAttribute('aria-label', 'Venta neta y facturado por mes');
   var sub = document.getElementById('vp-mes-sub');
-  if (sub) sub.textContent = pm.length + ' mes(es) · barras = venta neta · línea = facturado';
+  if (sub) sub.innerHTML = dVpSubMeses(pm.length + ' mes(es) · barras = venta neta · línea = facturado', sel.length);
   if (typeof dMixedChart === 'function') {
     dMixedChart('cv-vp-mes', pm.map(function(m) { return VentasParcelar.mesCorto(m.mes) + ' ' + m.mes.slice(2, 4); }), [
-      { label: 'Venta neta', data: pm.map(function(m) { return Math.round(m.neto); }), color: DVP_COLORES[0], tipo: 'bar' },
+      { label: 'Venta neta', data: pm.map(function(m) { return Math.round(m.neto); }), color: DVP_COLORES[0], tipo: 'bar', activos: sel.length ? pm.map(elegido) : null },
       { label: 'Facturado', data: pm.map(function(m) { return Math.round(m.facturado); }), color: DVP_COLORES[1], tipo: 'line', fill: false }
-    ], { yMoney: true });
+    ], { yMoney: true, onClick: dVpClicMes(pm.map(function(m) { return m.mes; })) });
   }
   var cols = [
-    { t: 'Mes', f: function(r) { return escHtml(r.nombre); }, p: function() { return 'TOTAL'; } },
+    { t: 'Mes', cls: 'vp-celda-chk', f: function(r) { return dVpCasilla('el mes ' + r.nombre, elegido(r)) + escHtml(r.nombre); },
+      p: function(x) { return x.etiqueta ? escHtml(x.etiqueta) : 'TOTAL'; } },
     { t: 'Facturas', cls: 'num', f: function(r) { return dVpNum(r.nFacturas, 0); }, p: function(x) { return dVpNum(x.nFacturas, 0); } },
     { t: 'Clientes', cls: 'num', f: function(r) { return dVpNum(r.clientes, 0); }, p: function(x) { return dVpNum(x.clientes, 0); } },
     { t: 'Facturado', cls: 'num', f: function(r) { return dVpMoney(r.facturado); }, p: function(x) { return dVpMoney(x.facturado); } },
@@ -1109,41 +1174,54 @@ function dVpPintarMes() {
     { t: 'Unidades', cls: 'num', f: function(r) { return dVpNum(r.unidades, 0); }, p: function(x) { return dVpNum(x.unidades, 0); } },
     { t: 'Litros', cls: 'num', f: function(r) { return dVpNum(r.litros, 0); }, p: function(x) { return dVpNum(x.litros, 0); } }
   ];
-  document.getElementById('vp-mes-tabla').innerHTML = dVpTabla(cols, pm, t);
+  var pieSel = sel.length && pm.length > 1 ? Object.assign({}, u.res.total, { etiqueta: 'SELECCIÓN (' + sel.length + ')' }) : null;
+  document.getElementById('vp-mes-tabla').innerHTML = dVpTabla(cols, pm, t, {
+    pie2: pieSel,
+    filaAttrs: function(r) { return dVpFilaFiltroAttrs('meses', r, elegido(r), true, sel.length); }
+  });
 }
 
 // Mes a mes comparando: barras de la venta neta de cada año y tabla con la variación del mes y la acumulada.
 function dVpPintarMesCmp() {
-  var u = dVpUltimo, c = u.cmp, pm = c.porMes, y = u.anioAnt, ya = u.anio;
-  var t = c.act.total, a = c.ant.total;
+  var u = dVpUltimo, c = u.cmp, pm = c.porMesTodas, y = u.anioAnt, ya = u.anio;
+  var t = c.act.totalMeses, a = c.ant.totalMeses, sel = dVpVista.meses;
+  var elegido = function(r) { return sel.indexOf(r.mes) >= 0; };
+  var activos = sel.length ? pm.map(elegido) : null;
   var sub = document.getElementById('vp-mes-sub');
-  if (sub) sub.textContent = pm.length + ' mes(es) · barras = venta neta de ' + ya + ' y de ' + y + ' (mismos meses)';
+  if (sub) sub.innerHTML = dVpSubMeses(pm.length + ' mes(es) · barras = venta neta de ' + ya + ' y de ' + y + ' (mismos meses)', sel.length);
   var cv = document.getElementById('cv-vp-mes');
   if (cv) cv.setAttribute('aria-label', 'Venta neta por mes, ' + ya + ' contra ' + y);
   if (typeof dMixedChart === 'function') {
     dMixedChart('cv-vp-mes', pm.map(function(m) { return VentasParcelar.mesCorto(m.mes); }), [
-      { label: 'Venta neta ' + y, data: pm.map(function(m) { return Math.round(m.netoAnt); }), color: DVP_COLOR_ANT, tipo: 'bar' },
-      { label: 'Venta neta ' + ya, data: pm.map(function(m) { return Math.round(m.neto); }), color: DVP_COLORES[0], tipo: 'bar' }
-    ], { yMoney: true });
+      { label: 'Venta neta ' + y, data: pm.map(function(m) { return Math.round(m.netoAnt); }), color: DVP_COLOR_ANT, tipo: 'bar', activos: activos },
+      { label: 'Venta neta ' + ya, data: pm.map(function(m) { return Math.round(m.neto); }), color: DVP_COLORES[0], tipo: 'bar', activos: activos }
+    ], { yMoney: true, onClick: dVpClicMes(pm.map(function(m) { return m.mes; })) });
   }
   var ultimo = pm.length ? pm[pm.length - 1] : null;
   var tot = { netoAnt: a.neto, neto: t.neto, dif: t.neto - a.neto, var: VentasParcelar.variacion(t.neto, a.neto),
-    facturadoAnt: a.facturado, facturado: t.facturado, clientesAnt: a.clientes, clientes: t.clientes };
+    facturadoAnt: a.facturado, facturado: t.facturado, clientesAnt: a.clientes, clientes: t.clientes,
+    acumAnt: ultimo ? ultimo.acumAnt : null, acum: ultimo ? ultimo.acum : null, varAcum: ultimo ? ultimo.varAcum : null };
+  // Con meses elegidos, segunda fila de pie con lo de la selección (sin acumulado, que es el del rango).
+  var ts = c.act.total, as = c.ant.total;
+  var pieSel = sel.length && pm.length > 1 ? { etiqueta: 'SELECCIÓN (' + sel.length + ')', netoAnt: as.neto, neto: ts.neto, dif: ts.neto - as.neto,
+    var: VentasParcelar.variacion(ts.neto, as.neto), facturadoAnt: as.facturado, facturado: ts.facturado, clientesAnt: as.clientes, clientes: ts.clientes } : null;
   var cols = [
-    { t: 'Mes', f: function(r) { return escHtml(r.nombre); }, p: function() { return 'TOTAL'; } },
+    { t: 'Mes', cls: 'vp-celda-chk', f: function(r) { return dVpCasilla('el mes ' + r.nombre, elegido(r)) + escHtml(r.nombre); },
+      p: function(x) { return x.etiqueta ? escHtml(x.etiqueta) : 'TOTAL'; } },
     { t: 'Facturado ' + y, cls: 'num', f: function(r) { return dVpMoney(r.ant.facturado); }, p: function(x) { return dVpMoney(x.facturadoAnt); } },
     { t: 'Facturado ' + ya, cls: 'num', f: function(r) { return dVpMoney(r.act.facturado); }, p: function(x) { return dVpMoney(x.facturado); } },
     { t: 'Venta neta ' + y, cls: 'num', f: function(r) { return dVpMoney(r.netoAnt); }, p: function(x) { return dVpMoney(x.netoAnt); } },
     { t: 'Venta neta ' + ya, cls: 'num', f: function(r) { return '<b>' + dVpMoney(r.neto) + '</b>'; }, p: function(x) { return dVpMoney(x.neto); } },
     { t: 'Diferencia', cls: 'num', f: function(r) { return dVpDifHtml(r.dif, dVpMoney); }, p: function(x) { return dVpDifHtml(x.dif, dVpMoney); } },
     { t: 'Var. %', cls: 'num', f: function(r) { return dVpVarHtml(r.var); }, p: function(x) { return dVpVarHtml(x.var); } },
-    { t: 'Acumulado ' + y, cls: 'num', f: function(r) { return dVpMoney(r.acumAnt); }, p: function() { return ultimo ? dVpMoney(ultimo.acumAnt) : ''; } },
-    { t: 'Acumulado ' + ya, cls: 'num', f: function(r) { return dVpMoney(r.acum); }, p: function() { return ultimo ? dVpMoney(ultimo.acum) : ''; } },
-    { t: 'Var. acum.', cls: 'num', f: function(r) { return dVpVarHtml(r.varAcum); }, p: function() { return ultimo ? dVpVarHtml(ultimo.varAcum) : ''; } },
+    { t: 'Acumulado ' + y, cls: 'num', f: function(r) { return dVpMoney(r.acumAnt); }, p: function(x) { return x.acumAnt != null ? dVpMoney(x.acumAnt) : ''; } },
+    { t: 'Acumulado ' + ya, cls: 'num', f: function(r) { return dVpMoney(r.acum); }, p: function(x) { return x.acum != null ? dVpMoney(x.acum) : ''; } },
+    { t: 'Var. acum.', cls: 'num', f: function(r) { return dVpVarHtml(r.varAcum); }, p: function(x) { return x.acum != null ? dVpVarHtml(x.varAcum) : ''; } },
     { t: 'Clientes ' + y, cls: 'num', f: function(r) { return dVpNum(r.ant.clientes, 0); }, p: function(x) { return dVpNum(x.clientesAnt, 0); } },
     { t: 'Clientes ' + ya, cls: 'num', f: function(r) { return dVpNum(r.act.clientes, 0); }, p: function(x) { return dVpNum(x.clientes, 0); } }
   ];
-  document.getElementById('vp-mes-tabla').innerHTML = dVpTabla(cols, pm, tot, { cls: 'vp-cmp-tabla' });
+  document.getElementById('vp-mes-tabla').innerHTML = dVpTabla(cols, pm, tot, { cls: 'vp-cmp-tabla', pie2: pieSel,
+    filaAttrs: function(r) { return dVpFilaFiltroAttrs('meses', r, elegido(r), true, sel.length); } });
 }
 
 // cols: [{ t, cls, f(fila) → html, p(total) → html, k (clave de orden) }]
@@ -1198,15 +1276,16 @@ function dVpSubZonas(n, nSel) {
 function dVpFilaFiltroAttrs(campo, r, activa, multi, nSel) {
   var tit = multi
     ? (activa ? 'Quitar «' + r.nombre + '» de la selección'
-      : nSel ? 'Sumar «' + r.nombre + '» a la selección' : 'Ver solo ' + r.nombre + ' (clic en otras zonas para sumarlas)')
+      : nSel ? 'Sumar «' + r.nombre + '» a la selección' : 'Ver solo ' + r.nombre + (campo === 'meses' ? ' (clic en otros meses para sumarlos)' : ' (clic en otras zonas para sumarlas)'))
     : (activa ? 'Quitar el filtro' : 'Ver solo ' + r.nombre);
   return ' class="vp-fila-filtro' + (activa ? ' activa' : '') + '" data-campo="' + campo + '" data-valor="' + escHtml(r.clave) +
     '" onclick="dVpFiltrarPor(this.dataset.campo, this.dataset.valor, this)" title="' + escHtml(tit) + '"';
 }
-// Casilla de la zona (solo visual: el clic lo recoge la fila).
-function dVpCasillaZona(r, activa) {
-  return '<input type="checkbox" class="vp-chk" aria-label="Elegir la zona ' + escHtml(r.nombre) + '"' + (activa ? ' checked' : '') + '> ';
+// Casilla de una zona o de un mes (solo visual: el clic lo recoge la fila).
+function dVpCasilla(que, activa) {
+  return '<input type="checkbox" class="vp-chk" aria-label="Elegir ' + escHtml(que) + '"' + (activa ? ' checked' : '') + '> ';
 }
+function dVpCasillaZona(r, activa) { return dVpCasilla('la zona ' + r.nombre, activa); }
 
 function dVpPintarDim(campo) {
   var u = dVpUltimo, D = DVP_DIMS[campo];
@@ -1328,21 +1407,28 @@ function dVpPintarVendMes() {
   var u = dVpUltimo, el = document.getElementById('vp-vendmes');
   if (!el || !u) return;
   var subVM = document.getElementById('vp-vendmes-sub');
+  var sel = dVpVista.meses;
   if (subVM) subVM.innerHTML = dVpSubFiltro('millones de pesos · pasa el cursor para ver el valor exacto' +
-    (u.cmp ? ' · solo ' + u.anio + ' (la comparación por vendedor está arriba)' : ''), 'clic en un vendedor para filtrar', 'vendedor');
-  var meses = u.res.meses, vs = u.res.porVendedor, t = u.res.total;
+    (u.cmp ? ' · solo ' + u.anio + ' (la comparación por vendedor está arriba)' : ''), 'clic en un vendedor o en un mes para filtrar', 'vendedor') +
+    (sel.length ? ' <button type="button" class="vp-sel-quitar" onclick="dVpQuitarMeses(this)">✕ Quitar meses</button>' : '');
+  var meses = u.res.mesesRango, vs = u.res.matriz, t = u.res.total;
   if (!vs.length) { el.innerHTML = '<div class="vp-vacio">Sin datos con estos filtros</div>'; return; }
   var totMes = {};
-  u.res.porMes.forEach(function(m) { totMes[m.mes] = m.neto; });
+  u.res.porMesTodas.forEach(function(m) { totMes[m.mes] = m.neto; });
+  var on = function(m) { return sel.indexOf(m) >= 0; };
+  var clsMes = function(m) { return 'num' + (!sel.length ? '' : on(m) ? ' vp-mes-on' : ' vp-mes-off'); };
   var celda = function(v) { return v ? '<span title="' + dVpMoney(v) + '">' + dMoneyM(v) + '</span>' : '<span class="vp-cero">—</span>'; };
   var h = '<table class="mini-table vp-table vp-matriz"><thead><tr><th>Vendedor</th>' +
-    meses.map(function(m) { return '<th class="num">' + VentasParcelar.mesCorto(m) + '</th>'; }).join('') + '<th class="num">Total</th></tr></thead><tbody>';
+    meses.map(function(m) {
+      return '<th class="' + clsMes(m) + ' vp-mes-col" data-valor="' + m + '" onclick="dVpFiltrarPor(\'meses\', this.dataset.valor, this)" title="' +
+        escHtml((on(m) ? 'Quitar ' : sel.length ? 'Sumar ' : 'Ver solo ') + VentasParcelar.mesTxt(m)) + '">' + VentasParcelar.mesCorto(m) + '</th>';
+    }).join('') + '<th class="num">' + (sel.length ? 'Selección' : 'Total') + '</th></tr></thead><tbody>';
   vs.forEach(function(v) {
     h += '<tr' + dVpFilaFiltroAttrs('vendedor', v, dVpVista.vendedor === v.clave) + '><td><span class="vp-nombre" title="' + escHtml(v.nombre) + '">' + escHtml(v.nombre) + '</span></td>' +
-      meses.map(function(m) { return '<td class="num">' + celda(v.porMes[m] || 0) + '</td>'; }).join('') +
+      meses.map(function(m) { return '<td class="' + clsMes(m) + '">' + celda(v.porMes[m] || 0) + '</td>'; }).join('') +
       '<td class="num"><b>' + celda(v.neto) + '</b></td></tr>';
   });
-  h += '<tr class="vp-total"><td>TOTAL</td>' + meses.map(function(m) { return '<td class="num">' + celda(totMes[m] || 0) + '</td>'; }).join('') +
+  h += '<tr class="vp-total"><td>TOTAL</td>' + meses.map(function(m) { return '<td class="' + clsMes(m) + '">' + celda(totMes[m] || 0) + '</td>'; }).join('') +
     '<td class="num">' + celda(t.neto) + '</td></tr></tbody></table>';
   el.innerHTML = h;
 }
@@ -1794,8 +1880,9 @@ function dVpPintarNota() {
     '<p><b>Unidades y litros</b> son netos de devoluciones; los litros salen de la columna LITROS (presentación × cantidad), vacía en lo que no se vende por litro.</p>' +
     '<p><b>Clientes con compra</b>: con al menos una factura en el período. <b>Ticket promedio</b> = facturado ÷ número de facturas. <b>Precio prom.</b> = valor facturado ÷ unidades facturadas.' +
     (t.otros ? ' Otros documentos (ni FV, ni DMC, ni notas crédito): ' + dVpMoney(t.otros) + ', incluidos en la venta neta.' : '') + '</p>' +
-    '<p><b>Filtrar con un clic</b>: en un vendedor, zona, unidad de negocio, clasificación o línea, cliente o producto, todos los indicadores y el Excel quedan solo con lo elegido; ' +
-    'otro clic lo quita. Los filtros ▾ de columna y los buscadores siguen afectando solo a su tabla.</p>' +
+    '<p><b>Filtrar con un clic</b>: en un vendedor, zona, unidad de negocio, clasificación o línea, cliente, producto o mes, todos los indicadores y el Excel quedan solo con lo elegido; ' +
+    'otro clic lo quita. Se pueden elegir varias zonas y varios meses; el gráfico y la tabla por mes, y las columnas de «Venta neta por vendedor y mes», siguen mostrando todo el rango con los meses elegidos resaltados. ' +
+    'Los filtros ▾ de columna y los buscadores siguen afectando solo a su tabla.</p>' +
     '<p>«Fertilización foliar» se unió con «Fertilizante foliar» (son la misma clasificación escrita de dos formas en el informe).</p>' +
     '<p><b>Por línea (clasificación)</b>, sobre la tabla de productos: suma los productos que muestra la tabla (búsqueda, estado y filtros ▾ de columna) agrupados por su clasificación. ' +
     'Los litros salen de la columna LITROS del informe; para los productos que no la traen, y para los <b>kilos</b> (el informe no los trae), se lee la presentación del nombre ' +
@@ -1806,7 +1893,8 @@ function dVpPintarNota() {
 function dVpNotaCmp(u) {
   var y = u.anioAnt, ya = u.anio;
   return '<p><b>Comparación ' + ya + ' contra ' + y + '.</b> Se toman los <b>mismos meses</b> en los dos años y los mismos filtros (vendedor, zona, unidad, clasificación, cliente, producto). ' +
-    'Sin «Desde / Hasta» elegidos, solo los meses que tienen ventas cargadas en los dos años (hoy ' + escHtml(dVpRangoTxt(u.cmp.filtros)) + ' contra ' + escHtml(dVpRangoTxt(u.cmp.filtrosAnt)) + '). ' +
+    'Sin «Desde / Hasta» elegidos, solo los meses que tienen ventas cargadas en los dos años (hoy ' + escHtml(dVpRangoTxt({ desde: u.cmp.filtros.desde, hasta: u.cmp.filtros.hasta })) +
+    ' contra ' + escHtml(dVpRangoTxt({ desde: u.cmp.filtrosAnt.desde, hasta: u.cmp.filtrosAnt.hasta })) + '). ' +
     '<b>Var. %</b> = (' + ya + ' − ' + y + ') ÷ ' + y + '; si en ' + y + ' fue cero o negativa no se calcula (—). En devoluciones, subir sale en rojo. ' +
     '<b>Acumulado</b>: la venta neta sumada desde el primer mes del rango.</p>' +
     '<p>Un cliente es <b>nuevo</b> si tiene facturas en ' + ya + ' y ninguna en los mismos meses de ' + y + '; <b>dejó de comprar</b>, al revés; los que solo tienen devoluciones salen «sin facturas». ' +

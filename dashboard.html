@@ -271,6 +271,12 @@
   .vp-sube { color: #1e8449; font-weight: 700; }
   .vp-baja { color: #c0392b; font-weight: 700; }
   .vp-matriz td, .vp-matriz th { white-space: nowrap; }
+  .vp-head-wrap { flex-wrap: wrap; row-gap: 4px; }   /* en pantallas angostas la pista pasa debajo del título */
+  .vp-matriz th.vp-mes-col { cursor: pointer; }
+  .vp-matriz th.vp-mes-col:hover { background: #e2eef8; color: #1a5276; }
+  .vp-matriz th.vp-mes-on { background: #d6eaf8; color: #1a5276; box-shadow: inset 0 -3px 0 #1a5276; }
+  .vp-matriz td.vp-mes-on { background: #ebf8ff; }
+  .vp-matriz .vp-mes-off { opacity: .45; }
   .vp-cero { color: #cbd5e0; }
   .vp-buscar { padding: 6px 10px; border: 1px solid #cbd5e0; border-radius: 6px; font-size: 0.82rem; font-family: inherit; width: 260px; max-width: 100%; }
   .vp-scroll { overflow: auto; max-height: 520px; }
@@ -824,7 +830,7 @@
       <div class="kpi-grid" id="vp-kpis"></div>
 
       <div class="dash-card" style="margin-bottom:22px">
-        <div class="dash-card-head"><h4>📅 Ventas por mes</h4><div class="sub" id="vp-mes-sub"></div></div>
+        <div class="dash-card-head vp-head-wrap"><h4>📅 Ventas por mes</h4><div class="sub" id="vp-mes-sub"></div></div>
         <div class="dash-card-body">
           <div class="chart-wrap tall"><canvas id="cv-vp-mes" aria-label="Venta neta y facturado por mes" role="img"></canvas></div>
         </div>
@@ -854,7 +860,7 @@
       </div>
 
       <div class="dash-card" style="margin-bottom:22px">
-        <div class="dash-card-head"><h4>📆 Venta neta por vendedor y mes</h4><div class="sub" id="vp-vendmes-sub">millones de pesos · pasa el cursor para ver el valor exacto</div></div>
+        <div class="dash-card-head vp-head-wrap"><h4>📆 Venta neta por vendedor y mes</h4><div class="sub" id="vp-vendmes-sub">millones de pesos · pasa el cursor para ver el valor exacto</div></div>
         <div class="dash-card-body" style="padding:0;overflow:auto" id="vp-vendmes"></div>
       </div>
 
@@ -997,8 +1003,8 @@
 <script src="js/existencias.js?v=20261023a"></script>
 <script src="js/legalizacion-prorrateo.js?v=20261123a"></script>
 <script src="js/rentabilidad.js?v=20261125e"></script>
-<script src="js/ventas-parcelar.js?v=20261214b"></script>
+<script src="js/ventas-parcelar.js?v=20261214c"></script>
 <script src="js/rentabilidad-parcelar.js?v=20261211c"></script>
-<script src="js/dashboard.js?v=20261211a"></script>
+<script src="js/dashboard.js?v=20261214a"></script>
 </body>
 </html>

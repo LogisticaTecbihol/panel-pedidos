@@ -87,12 +87,16 @@ function dMixedChart(canvasId, labels, datasets, opts) {
 
   var ds = datasets.map(function(d) {
     var isBar = d.tipo === 'bar';
+    // activos (opcional): true/false por punto; las barras en false salen atenuadas. La leyenda (sin dataIndex) usa el color pleno.
+    var tono = function(fuerte, suave) {
+      return d.activos ? function(c) { return c.dataIndex == null || d.activos[c.dataIndex] ? fuerte : suave; } : fuerte;
+    };
     return {
       type: isBar ? 'bar' : 'line',
       label: d.label,
       data: d.data,
-      borderColor: d.color,
-      backgroundColor: isBar ? (d.color + 'cc') : (d.color + '22'),
+      borderColor: isBar ? tono(d.color, d.color + '55') : d.color,
+      backgroundColor: isBar ? tono(d.color + 'cc', d.color + '33') : (d.color + '22'),
       borderWidth: 2,
       fill: !isBar && d.fill !== false,
       tension: 0.3,
@@ -119,14 +123,29 @@ function dMixedChart(canvasId, labels, datasets, opts) {
     };
   }
 
+  // Con barras atenuadas, la leyenda conserva el color pleno (Chart.js la pinta con el estilo del primer punto).
+  var leyenda = { font: { size: 11 }, boxWidth: 12, padding: 12 };
+  if (datasets.some(function(d) { return d.activos; })) {
+    leyenda.generateLabels = function(chart) {
+      return Chart.defaults.plugins.legend.labels.generateLabels(chart).map(function(it) {
+        var d = datasets[it.datasetIndex];
+        if (d && d.activos) { it.fillStyle = d.color + 'cc'; it.strokeStyle = d.color; }
+        return it;
+      });
+    };
+  }
+
   _dashCharts[canvasId] = new Chart(el, {
     type: 'bar',   // base; cada dataset define su propio type ('bar' | 'line')
     data: { labels: labels, datasets: ds },
     options: {
       responsive: true, maintainAspectRatio: false,
       interaction: { mode: 'index', intersect: false },
+      // opts.onClick(índice) (opcional): clic en cualquier punto de la franja de ese mes.
+      onClick: opts.onClick ? function(ev, els) { if (els.length) opts.onClick(els[0].index); } : null,
+      onHover: opts.onClick ? function(ev, els) { if (ev.native) ev.native.target.style.cursor = els.length ? 'pointer' : 'default'; } : null,
       plugins: {
-        legend: { position: 'bottom', labels: { font: { size: 11 }, boxWidth: 12, padding: 12 } },
+        legend: { position: 'bottom', labels: leyenda },
         tooltip: {
           callbacks: {
             label: function(ctx) {
