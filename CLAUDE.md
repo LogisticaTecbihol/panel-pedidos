@@ -1294,6 +1294,8 @@ Pedido del usuario: un clic en un vendedor (en «Venta neta por vendedor y mes»
 - Probado con la página real, los dos Excel reales y Supabase simulado (48 comprobaciones: cifras contra la suma de las líneas, con y sin comparar, combinaciones, fichas, «Limpiar», Excel, cambio de año, HTML en un nombre; clics reales; 1400 y 375 px; sin errores de consola).
   **No se probó con un usuario real.** En local, `npx serve` quita el «.html» y la página entra en bucle al login: abrir la página de prueba sin extensión.
 
+**Nota al pie sin las bonificadas** (2026-12-14, pedido del usuario; `ventas-parcelar.js?v=20261214b`): `dVpPintarNota` ya no las explica ni las menciona. El cálculo no cambió, y las tarjetas («+ N bonificadas»), el cuadro «Por línea» y el Excel las siguen mostrando.
+
 ## Dashboard: pestaña «Rentabilidad Parcelar» (costo de lo vendido por PARCELAR)
 
 Pedido 2026-12-11 con `INFORME DE COSTO PARCELAR OK.xlsx` (lista de costos de PARCELAR: hojas `COSTO ` y `LIQUIDACION `, 23 productos). Pestaña nueva del Dashboard (`dashboard.html`, botón «💰 Rentabilidad Parcelar» junto a «Indicadores PARCELAR»)

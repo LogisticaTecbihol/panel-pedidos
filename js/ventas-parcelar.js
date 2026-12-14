@@ -1791,9 +1791,8 @@ function dVpPintarNota() {
     'Se toma cada línea del informe; las filas «Total …» (subtotales por cliente y vendedor) se omiten.</p>' +
     '<p><b>Venta neta</b> = facturas (FV) − devoluciones (DMC). <b>Las notas crédito (NCCL) no se incluyen</b> en ningún indicador: por eso la venta neta no coincide con el «Total general» del informe, que sí las resta. ' +
     'Los porcentajes de participación son sobre la venta neta del período filtrado.</p>' +
-    '<p><b>Bonificadas</b>: líneas con valor unitario menor a $' + VentasParcelar.VALOR_UNIT_BONIF + ' (el sistema las factura a $1 o $0). Sus unidades y litros van aparte de lo vendido; su valor casi nulo sí está en la venta neta. ' +
-    '<b>Unidades y litros</b> son netos de devoluciones; los litros salen de la columna LITROS (presentación × cantidad), vacía en lo que no se vende por litro.</p>' +
-    '<p><b>Clientes con compra</b>: con al menos una factura en el período. <b>Ticket promedio</b> = facturado ÷ número de facturas. <b>Precio prom.</b> = valor facturado ÷ unidades facturadas, sin bonificadas.' +
+    '<p><b>Unidades y litros</b> son netos de devoluciones; los litros salen de la columna LITROS (presentación × cantidad), vacía en lo que no se vende por litro.</p>' +
+    '<p><b>Clientes con compra</b>: con al menos una factura en el período. <b>Ticket promedio</b> = facturado ÷ número de facturas. <b>Precio prom.</b> = valor facturado ÷ unidades facturadas.' +
     (t.otros ? ' Otros documentos (ni FV, ni DMC, ni notas crédito): ' + dVpMoney(t.otros) + ', incluidos en la venta neta.' : '') + '</p>' +
     '<p><b>Filtrar con un clic</b>: en un vendedor, zona, unidad de negocio, clasificación o línea, cliente o producto, todos los indicadores y el Excel quedan solo con lo elegido; ' +
     'otro clic lo quita. Los filtros ▾ de columna y los buscadores siguen afectando solo a su tabla.</p>' +
