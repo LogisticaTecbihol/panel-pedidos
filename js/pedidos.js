@@ -2321,6 +2321,7 @@ async function openDetail(idx) {
     }
   } catch (e) { console.warn('No se pudo cargar factura de entregas:', e); }
   window._facturaMapDetail = _facturaMap;
+  window._facturaGuardadaDetail = Object.assign({}, _facturaMap); // lo que está en la base
 
   document.getElementById('m-titulo').textContent = '[' + getSigla(c.Nombre_Empresa) + '] ' + (c.Nombre_Empresa||'—') + ' · Orden #' + (c.Consecutivo||'');
   document.getElementById('md-cliente').value = c.Cliente || '';
@@ -3100,6 +3101,29 @@ function renderFacturaRemisiones() {
   }).join('');
 }
 
+// Guarda el N° y la fecha de factura en las entregas de una remisión. Un UPDATE
+// que la RLS filtra, o una remisión sin fila en EntregasPedido, NO da error:
+// afecta 0 filas. Por eso se piden las filas devueltas y, sin ninguna, falla
+// (antes salía «Factura actualizada» y el dato desaparecía al recargar).
+async function _escribirFacturaEntregas(remision, numFactura, fechaFactura, pedidoIds) {
+  var q = _sb.from('EntregasPedido')
+    .update({ num_factura: numFactura, fecha_factura: fechaFactura })
+    .eq('remision', remision);
+  if (pedidoIds) q = q.in('pedido_id', pedidoIds);
+  var res = await q.select('id');
+  if (res.error) throw res.error;
+  if (!res.data || !res.data.length) {
+    throw new Error('la remisión no tiene registro de entrega donde guardarla, o tu usuario no tiene permiso');
+  }
+}
+
+function _avisarFacturaNoGuardada(remision, numFactura, fechaFactura, e) {
+  var digitado = [numFactura, fechaFactura ? formatDateShort(fechaFactura) : ''].filter(Boolean).join(' · ');
+  console.error('Factura no guardada:', remision, e);
+  showToast('⚠ NO se guardó la factura de ' + remision + (digitado ? ' (' + digitado + ')' : '') + ': ' +
+    ((e && e.message) || e) + '. Anótala aparte y avisa a logística.', '#c0392b', 12000);
+}
+
 function onFacturaSeccionChange(el) {
   var rem = el.dataset.rem;
   if (!rem) return;
@@ -3131,7 +3155,16 @@ async function _guardarFacturaRemision(remision, numFactura, fechaFactura) {
   try {
     var lineIds = detailWorkingLines.map(function(l) { return l.__row; }).filter(Boolean);
     if (!lineIds.length) return;
-    await _sb.from('EntregasPedido').update({ num_factura: numFactura, fecha_factura: fechaFactura }).eq('remision', remision).in('pedido_id', lineIds);
+    try {
+      await _escribirFacturaEntregas(remision, numFactura, fechaFactura, lineIds);
+    } catch (e) {
+      // No quedó guardada: se deshace lo pintado y NO se toca el estado del pedido.
+      _restaurarFacturaDetalle(remision);
+      _avisarFacturaNoGuardada(remision, numFactura, fechaFactura, e);
+      return;
+    }
+    (window._facturaGuardadaDetail || (window._facturaGuardadaDetail = {}))[remision] =
+      { num_factura: numFactura, fecha_factura: fechaFactura };
     for (var i = 0; i < detailWorkingLines.length; i++) {
       var dl = detailWorkingLines[i];
       if (!dl._entregas || !dl._entregas.length) continue;
@@ -3162,6 +3195,22 @@ async function _guardarFacturaRemision(remision, numFactura, fechaFactura) {
     console.error('Error guardando factura:', e);
     showToast('Error al guardar factura: ' + e.message, '#e74c3c');
   }
+}
+
+// Vuelve a pintar en el detalle lo último que sí quedó guardado de una remisión.
+function _restaurarFacturaDetalle(remision) {
+  var guardada = (window._facturaGuardadaDetail || {})[remision];
+  var fmap = window._facturaMapDetail || {};
+  if (guardada) fmap[remision] = guardada; else delete fmap[remision];
+  detailWorkingLines.forEach(function(l) {
+    (l._entregas || []).forEach(function(e) {
+      if ((e.remision || '').trim() !== remision) return;
+      e._num_factura = guardada ? guardada.num_factura : '';
+      e._fecha_factura = guardada ? guardada.fecha_factura : '';
+    });
+  });
+  detailWorkingLines.forEach(function(l, li) { renderEntregasUI(li); });
+  renderFacturaRemisiones();
 }
 
 // ── Reabrir la entrega de una remisión anulada ──
@@ -9091,13 +9140,10 @@ async function onDespFacturaChange(el) {
   var fechaEl = document.querySelector('.desp-fac-fecha[data-rem="' + CSS.escape(rem) + '"]');
   var nf = numEl ? numEl.value.trim() : '';
   var ff = fechaEl ? fechaEl.value.trim() : '';
-  _despFacturaMap[rem] = { num_factura: nf, fecha_factura: ff };
 
   try {
-    var res = await _sb.from('EntregasPedido')
-      .update({ num_factura: nf, fecha_factura: ff })
-      .eq('remision', rem);
-    if (res.error) throw res.error;
+    await _escribirFacturaEntregas(rem, nf, ff);
+    _despFacturaMap[rem] = { num_factura: nf, fecha_factura: ff };
 
     var facIcon = el.closest('tr').querySelector('span[title="Facturado"]');
     if (nf && ff) {
@@ -9111,7 +9157,11 @@ async function onDespFacturaChange(el) {
 
     showToast('Factura actualizada: ' + rem, '#27ae60');
   } catch (e) {
-    showToast('Error al guardar factura: ' + (e.message || e), '#e74c3c');
+    // No quedó guardada: la fila vuelve a mostrar lo último que sí está en la base.
+    var guardada = _despFacturaMap[rem] || {};
+    if (numEl) numEl.value = guardada.num_factura || '';
+    if (fechaEl) fechaEl.value = guardada.fecha_factura || '';
+    _avisarFacturaNoGuardada(rem, nf, ff, e);
   }
 }
 

@@ -1472,3 +1472,16 @@ Probado en una transacción revertida contra producción con las funciones nueva
   realtime, buckets, cron ni políticas de storage) sin un solo error, y lo restaurado coincide con el original en columnas (2120), funciones (350), vistas (8), índices (362), triggers (255),
   políticas (322), RLS, permisos de tablas/funciones/esquemas, secuencias y comentarios. Única diferencia: el CHECK `vv_placa_formato` sale con otra agrupación de paréntesis (misma regla). Por el
   panel (rol `authenticated`, límite de 8 s) responde al admin y rechaza a los demás (42501). **No se probó** restaurarlo en un proyecto Supabase nuevo.
+
+## Facturas de entregas (`pedidos.html` → Despachos y detalle del pedido)
+
+Caso 2026-12-14: «el número de factura se borra». **Nunca se guardaba.** La factura vive en `EntregasPedido.num_factura` / `fecha_factura`; las políticas recreadas el 2026-08-24 (`add_remisionador_to_all_rls`) dejaron fuera a `contabilidad`
+y los usuarios contables pasaron a ese rol el 28/08. Su UPDATE afectaba 0 filas sin error y salía «Factura actualizada». No se borró ningún dato; lo digitado desde entonces no llegó a la base.
+
+- **Base** (`supabase/migrations/entregas_pedido_factura_contabilidad.sql` + `_rollback.sql`; migración remota del mismo nombre **aplicada el 2026-12-14**): `contabilidad` ve (SELECT) y actualiza las entregas de sus empresas. El trigger
+  `trg_entregas_contabilidad_solo_factura` solo le deja cambiar `num_factura` y `fecha_factura`. INSERT y DELETE no cambiaron. **Si se reescriben las políticas de `EntregasPedido`, conserva `contabilidad` en SELECT y UPDATE.**
+- **Pantalla** (`js/pedidos.js`): las dos vías de guardado usan `_escribirFacturaEntregas`, que pide las filas devueltas y, sin ninguna, avisa en rojo (`_avisarFacturaNoGuardada`), vuelve a lo guardado y en el detalle NO marca «Facturado».
+  Un UPDATE filtrado por RLS no da error: **comprueba siempre las filas afectadas.**
+- **Sigue sin poderse** (decisión pendiente): las remisiones sin fila en `EntregasPedido` (anteriores a agosto de 2026) no tienen dónde guardar la factura; `gerente_iaso` no tiene permiso.
+- **Sin corregir** (anterior a este cambio): el detalle solo pasa la línea a «Facturado» si las facturas de TODAS sus remisiones se digitan en la misma apertura (usa `e._num_factura`, que no se carga de la base).
+- Probado: en la base con transacciones revertidas (usuarios reales simulados) y la página real con Supabase simulado. **No probado** con la sesión de un usuario contable.
