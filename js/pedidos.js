@@ -3117,11 +3117,12 @@ async function _escribirFacturaEntregas(remision, numFactura, fechaFactura, pedi
     .update({ num_factura: numFactura, fecha_factura: fechaFactura })
     .eq('remision', remision);
   if (pedidoIds) q = q.in('pedido_id', pedidoIds);
-  var res = await q.select('id');
+  var res = await q.select('id,pedido_id');
   if (res.error) throw res.error;
   if (!res.data || !res.data.length) {
     throw new Error('la remisión no tiene registro de entrega donde guardarla, o tu usuario no tiene permiso');
   }
+  return res.data;
 }
 
 function _avisarFacturaNoGuardada(remision, numFactura, fechaFactura, e) {
@@ -3162,8 +3163,7 @@ async function _guardarFacturaRemision(remision, numFactura, fechaFactura) {
   try {
     var lineIds = detailWorkingLines.map(function(l) { return l.__row; }).filter(Boolean);
     if (!lineIds.length) return;
-    // Antes del await: la ventana puede cerrarse (o abrir otra orden) mientras guarda.
-    var orden = consecs[activeIdx], lineas = detailWorkingLines;
+    var lineas = detailWorkingLines; // antes del await: se puede abrir otra orden mientras guarda
     try {
       await _escribirFacturaEntregas(remision, numFactura, fechaFactura, lineIds);
     } catch (e) {
@@ -3174,56 +3174,77 @@ async function _guardarFacturaRemision(remision, numFactura, fechaFactura) {
     }
     (window._facturaGuardadaDetail || (window._facturaGuardadaDetail = {}))[remision] =
       { num_factura: numFactura, fecha_factura: fechaFactura };
-    await _actualizarEstadoFacturado(remision, lineIds, orden, lineas);
+    var cambios = await _actualizarEstadoFacturado(remision, lineIds);
+    lineas.forEach(function(dl, i) {
+      var nuevo = cambios[dl.__row];
+      if (!nuevo) return;
+      dl.Estado_Entrega = nuevo;
+      var badgeEl = lineas === detailWorkingLines && document.querySelector('#m-lines tr:nth-child(' + (i+1) + ') .badge');
+      if (badgeEl) {
+        badgeEl.textContent = nuevo;
+        badgeEl.className = 'badge ' + (nuevo === 'Facturado' ? 'b-fac' : nuevo === 'Alistado' ? 'b-alistado' : 'b-ent');
+      }
+    });
   } catch (e) {
     console.error('Error guardando factura:', e);
     showToast('Error al guardar factura: ' + e.message, '#e74c3c');
   }
 }
 
-// Pasa a «Facturado» (o lo quita) las líneas entregadas que salieron en esa remisión. Se decide con
-// las facturas que están en la base, no solo con las digitadas en esta ventana.
-async function _actualizarEstadoFacturado(remision, lineIds, orden, lineas) {
+// Pasa a «Facturado» (o lo quita) las líneas entregadas que salieron en esa remisión. Lo usan el
+// detalle y Despachos, y decide con lo que hay en la base (remisiones de cada línea y sus facturas).
+// Devuelve {id de línea: estado nuevo} con las que cambiaron.
+async function _actualizarEstadoFacturado(remision, lineIds) {
+  var cambios = {};
+  if (!lineIds.length) return cambios;
+  var ped = await _sb.from('Pedidos').select('id,Estado_Entrega,Remisiones,Cant_Entregada,Fecha_Ult_Entrega').in('id', lineIds);
+  if (ped.error) throw ped.error;
   var res = await _sb.from('EntregasPedido').select('remision,num_factura,fecha_factura').in('pedido_id', lineIds);
   if (res.error) throw res.error;
   var facturadas = {};
   (res.data || []).forEach(function(r) {
     if ((r.num_factura || '').trim() && (r.fecha_factura || '').trim()) facturadas[(r.remision || '').trim()] = true;
   });
-  var cambio = false;
-  for (var i = 0; i < lineas.length; i++) {
-    var dl = lineas[i];
-    var rems = (dl._entregas || []).map(function(e) { return (e.remision || '').trim(); }).filter(Boolean);
+  var filas = ped.data || [];
+  for (var i = 0; i < filas.length; i++) {
+    var p = filas[i];
+    var entradas = parseEntregas(p.Remisiones, Number(p.Cant_Entregada) || 0, p.Fecha_Ult_Entrega);
+    var rems = entradas.map(function(e) { return (e.remision || '').trim(); }).filter(Boolean);
     if (rems.indexOf(remision) === -1) continue;
     var todas = rems.every(function(r) { return facturadas[r]; });
-    var actual = norm(dl.Estado_Entrega);
+    var actual = norm(p.Estado_Entrega);
     var nuevo = '';
     if (todas && (actual === 'entregado' || actual === 'alistado')) {
       nuevo = 'Facturado';
     } else if (!todas && actual === 'facturado') {
-      nuevo = rems.length === dl._entregas.length ? 'Entregado' : 'Alistado';
+      nuevo = rems.length === entradas.length ? 'Entregado' : 'Alistado';
     }
     if (!nuevo) continue;
-    var up = await _sb.from('Pedidos').update({ Estado_Entrega: nuevo, modificado_por: _uid() }).eq('id', dl.__row).select('id');
+    var up = await _sb.from('Pedidos').update({ Estado_Entrega: nuevo, modificado_por: _uid() }).eq('id', p.id).select('id');
     if (up.error || !up.data || !up.data.length) {
       showToast('La factura se guardó, pero la línea no pasó a «' + nuevo + '»' +
         (up.error ? ': ' + up.error.message : ' (sin permiso para cambiar el pedido).'), '#c0392b', 9000);
       continue;
     }
-    dl.Estado_Entrega = nuevo;
-    cambio = true;
-    // La lista de atrás usa sus propias copias de las líneas: se actualizan para que no quede vieja.
-    getLinesFor(orden).forEach(function(l) { if (l.__row === dl.__row) l.Estado_Entrega = nuevo; });
-    var badgeEl = document.querySelector('#m-lines tr:nth-child(' + (i+1) + ') .badge');
-    if (badgeEl && lineas === detailWorkingLines) {
-      badgeEl.textContent = nuevo;
-      badgeEl.className = 'badge ' + (nuevo === 'Facturado' ? 'b-fac' : nuevo === 'Alistado' ? 'b-alistado' : 'b-ent');
-    }
+    cambios[p.id] = nuevo;
   }
-  if (cambio) {
-    orden._cStatus = derivedStatus(getLinesFor(orden));
-    renderTable();
-  }
+  _reflejarEstadosEnLista(cambios);
+  return cambios;
+}
+
+// Lleva los estados recién cambiados a las líneas que usa la lista, para que no quede vieja.
+function _reflejarEstadosEnLista(cambios) {
+  if (!Object.keys(cambios).length) return;
+  var tocadas = {};
+  pedidos.forEach(function(l) {
+    if (!cambios[l.__row]) return;
+    l.Estado_Entrega = cambios[l.__row];
+    tocadas[keyOf(l.Nombre_Empresa, l.Consecutivo, l.Cliente)] = true;
+  });
+  consecs.forEach(function(c) {
+    if (tocadas[keyOf(c.Nombre_Empresa, c.Consecutivo, c.Cliente)]) c._cStatus = derivedStatus(getLinesFor(c));
+  });
+  renderTable();
 }
 
 // Vuelve a pintar en el detalle lo último que sí quedó guardado de una remisión.
@@ -9179,7 +9200,7 @@ async function onDespFacturaChange(el) {
   var ff = fechaEl ? fechaEl.value.trim() : '';
 
   try {
-    await _escribirFacturaEntregas(rem, nf, ff);
+    var filas = await _escribirFacturaEntregas(rem, nf, ff);
     _despFacturaMap[rem] = { num_factura: nf, fecha_factura: ff };
 
     var facIcon = el.closest('tr').querySelector('span[title="Facturado"]');
@@ -9193,6 +9214,18 @@ async function onDespFacturaChange(el) {
     }
 
     showToast('Factura actualizada: ' + rem, '#27ae60');
+
+    // La factura ya quedó guardada: un fallo al cambiar el estado no debe revertirla en pantalla.
+    try {
+      var ids = [];
+      filas.forEach(function(f) { if (f.pedido_id && ids.indexOf(f.pedido_id) === -1) ids.push(f.pedido_id); });
+      var cambios = await _actualizarEstadoFacturado(rem, ids);
+      var n = Object.keys(cambios).filter(function(k) { return cambios[k] === 'Facturado'; }).length;
+      if (n) showToast('Factura actualizada: ' + rem + ' · ' + n + ' línea(s) del pedido en «Facturado»', '#27ae60');
+    } catch (e2) {
+      console.error('Estado Facturado no actualizado:', rem, e2);
+      showToast('La factura de ' + rem + ' se guardó, pero no se pudo actualizar el estado del pedido: ' + ((e2 && e2.message) || e2), '#c0392b', 9000);
+    }
   } catch (e) {
     // No quedó guardada: la fila vuelve a mostrar lo último que sí está en la base.
     var guardada = _despFacturaMap[rem] || {};

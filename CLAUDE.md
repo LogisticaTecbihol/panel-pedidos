@@ -1485,8 +1485,9 @@ y los usuarios contables pasaron a ese rol el 28/08. Su UPDATE afectaba 0 filas 
 - **Sigue sin poderse** (decisión pendiente): las remisiones sin fila en `EntregasPedido` (anteriores a agosto de 2026) no tienen dónde guardar la factura; `gerente_iaso` no tiene permiso.
 - **Estado «Facturado»** (corregido el mismo día): se ponía y se perdía a los segundos (en la auditoría, 32 de 32 veces desde octubre). Al guardar el pedido, la pantalla y `editar_pedido_completo` lo reemplazaban por «Entregado»,
   y el detalle solo lo ponía si todas las facturas se digitaban en la misma apertura. Ahora:
-  - `_actualizarEstadoFacturado` decide con las facturas que están en la base; `guardarTodo` y «Editar» releen el estado y lo conservan.
+  - `_actualizarEstadoFacturado(remision, idsDeLinea)` la usan el detalle **y Despachos** (decisión del usuario): decide con las remisiones y facturas que están en la base; `guardarTodo` y «Editar» releen el estado y lo conservan.
+    Hacen falta número Y fecha de factura en todas las remisiones de la línea; una línea parcial sigue «Parcial».
   - `editar_pedido_completo` conserva «Facturado» si la línea sigue completa (migración `editar_pedido_conserva_facturado` + `_rollback`, **aplicada el 2026-12-14**; cambia solo esa rama del CASE). **Si reescribes la función, consérvala.**
   - «Facturado» bloquea, cuenta y pinta igual que «Entregado» (`_lineaEntregada`). **Al comparar el estado de una línea usa ese helper**, no `=== 'entregado'`.
-- **Despachos no cambia el estado del pedido** (solo guarda la factura): decisión pendiente. Tampoco se pasaron a «Facturado» las líneas que ya tenían factura guardada.
+- **Regularización** (`sql/marcar_facturado_lineas_con_factura.sql`): 20 líneas de 5 pedidos que ya tenían todas sus facturas pasaron a «Facturado» el 2026-12-14.
 - Probado: en la base con transacciones revertidas (usuarios reales simulados) y la página real con Supabase simulado. **No probado** con la sesión de un usuario contable.
