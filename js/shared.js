@@ -617,15 +617,26 @@ async function apiGet(action, opts) {
     }
     // Dashboard → «Rentabilidad Parcelar» (supabase/migrations/create_costos_parcelar.sql): la lista de costos VIGENTE (la carga y su detalle).
     // Solo el administrador o quien tenga el permiso «dashboard_ventas_parcelar» (RLS; a los demás les devuelve 0 filas sin error).
-    // → { ok, carga: {…} | null (aún no se ha cargado ninguna), filas: [{ id, Linea, Producto, Presentacion, Presentacion_Txt, Costo, Precio_Lista, Pct_Utilidad }] }
+    // Hay DOS listas vigentes (migración costos_parcelar_lista_carval.sql): 'PARCELAR' (informe de costo de PARCELAR) y 'CARVAL' (precios de compra de Carval),
+    // cada una con su carga; cargar una no toca la otra.
+    // → { ok, cargas: { PARCELAR: {…} | null, CARVAL: {…} | null } (null = aún no se ha cargado), carga: la primera que exista (por compatibilidad),
+    //       filas: [{ id, Lista, Linea, Producto, Presentacion, Presentacion_Txt, Costo, Precio_Lista, Pct_Utilidad }] }
     if (action === 'getCostosParcelar') {
-      var resCpc = await _fetchAllRows('CostosParcelarCargas', 'id,Vigente,Archivo,Hoja,Fecha_Lista,Filas,Productos,creado_por_nombre,creado_en', function(q) { return q.eq('Vigente', true); });
+      var resCpc = await _fetchAllRows('CostosParcelarCargas', 'id,Vigente,Lista,Archivo,Hoja,Fecha_Lista,Filas,Productos,creado_por_nombre,creado_en', function(q) { return q.eq('Vigente', true); });
       if (resCpc.error) return { ok: false, error: resCpc.error.message, code: resCpc.error.code };
-      var cargaCp = (resCpc.data || []).sort(function(a, b) { return b.id - a.id; })[0] || null;
-      if (!cargaCp) return { ok: true, carga: null, filas: [] };
-      var resCp = await _fetchAllRows('CostosParcelar', 'id,Linea,Producto,Presentacion,Presentacion_Txt,Costo,Precio_Lista,Pct_Utilidad', function(q) { return q.eq('Carga_Id', cargaCp.id); });
+      var cargasCp = { PARCELAR: null, CARVAL: null };
+      (resCpc.data || []).sort(function(a, b) { return b.id - a.id; }).forEach(function(c) {
+        var l = c.Lista || 'PARCELAR';
+        if (!cargasCp[l]) cargasCp[l] = c;      // la más reciente de cada lista
+      });
+      var idsCp = Object.keys(cargasCp).filter(function(l) { return cargasCp[l]; }).map(function(l) { return cargasCp[l].id; });
+      var listaDeCarga = {};
+      Object.keys(cargasCp).forEach(function(l) { if (cargasCp[l]) listaDeCarga[cargasCp[l].id] = l; });
+      if (!idsCp.length) return { ok: true, cargas: cargasCp, carga: null, filas: [] };
+      var resCp = await _fetchAllRows('CostosParcelar', 'id,Carga_Id,Linea,Producto,Presentacion,Presentacion_Txt,Costo,Precio_Lista,Pct_Utilidad', function(q) { return q.in('Carga_Id', idsCp); });
       if (resCp.error) return { ok: false, error: resCp.error.message, code: resCp.error.code };
-      return { ok: true, carga: cargaCp, filas: resCp.data };
+      var filasCp = (resCp.data || []).map(function(f) { f.Lista = listaDeCarga[f.Carga_Id] || 'PARCELAR'; return f; });
+      return { ok: true, cargas: cargasCp, carga: cargasCp.PARCELAR || cargasCp.CARVAL, filas: filasCp };
     }
     if (action === 'getVehiculos') {
       var res = await _fetchAllRows('Vehiculos', cols);
@@ -3053,7 +3064,8 @@ async function _apiPostCore(body) {
 
     // ── Dashboard → «Rentabilidad Parcelar»: reemplaza TODA la lista de costos con la del Excel ──
     // (supabase/migrations/create_costos_parcelar.sql). Una sola transacción en la base: si falla, queda la lista anterior.
-    // body: { carga: { Archivo, Hoja, Fecha_Lista }, filas: [{ Linea, Producto, Presentacion, Presentacion_Txt, Costo, Precio_Lista, Pct_Utilidad }] }
+    // body: { carga: { Archivo, Hoja, Fecha_Lista, Lista: 'PARCELAR' | 'CARVAL' }, filas: [{ Linea, Producto, Presentacion, Presentacion_Txt, Costo, Precio_Lista, Pct_Utilidad }] }
+    // Reemplaza SOLO la lista indicada (la otra no se toca); sin «Lista» es la de PARCELAR, como antes de la lista de Carval.
     if (action === 'cargarCostosParcelar') {
       if (!Array.isArray(body.filas) || !body.filas.length) return { ok: false, error: 'El archivo no trae costos' };
       var resCcp = await _sb.rpc('cargar_costos_parcelar', { p_carga: body.carga || {}, p_filas: body.filas });
