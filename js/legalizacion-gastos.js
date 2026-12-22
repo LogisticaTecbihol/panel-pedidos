@@ -3219,7 +3219,59 @@ function actualizarHintCodigoAbago() {
   if (!hint) return;
   var cod = inp.readOnly ? '' : codigoRemisionNueva(inp.value, abagoModal.tipo);
   var base = inp.readOnly ? '' : codigoRemisionExterna(inp.value, abagoModal.tipo);
-  hint.textContent = cod ? 'Se guardará como ' + cod + (cod !== base ? ' (' + base + ' ya está registrada)' : '') : '';
+  var ex = inp.readOnly ? null : _abagoYaRegistrada();
+  if (!ex) {
+    hint.textContent = cod ? 'Se guardará como ' + cod + (cod !== base ? ' (' + base + ' ya está registrada)' : '') : '';
+    return;
+  }
+  hint.innerHTML = '<span style="color:#9c4221">' + escHtml(_abagoResumenRegistrada(ex)) + '</span>' +
+    (abagoModal.ctx === 'tab' ? '' : ' <button type="button" class="btn-edit" style="margin-top:4px" onclick="usarRemisionExternaRegistrada()">Usarla aquí</button>');
+}
+
+// Remisión de Chia Abago ya registrada con el número escrito en una ventana de
+// alta (null si no la hay). Materia prima no entra: su número puede repetirse.
+function _abagoYaRegistrada() {
+  if (abagoModal.id || abagoModal.tipo !== 'ABAGO') return null;
+  var cod = codigoRemisionExterna(document.getElementById('abago-remision').value, 'ABAGO');
+  return cod ? (remisionesExternas[cod.toUpperCase()] || null) : null;
+}
+
+function _abagoResumenRegistrada(ex) {
+  var n = ex.lineas.length;
+  return ex.Remision + ' ya está registrada (' + fmtDate((ex.Fecha || '').slice(0, 10)) + ', ' + n + (n === 1 ? ' producto' : ' productos') + ').';
+}
+
+// Relaciona la remisión ya registrada con el formulario que abrió la ventana,
+// sin modificarla (lo digitado en la ventana se descarta).
+function usarRemisionExternaRegistrada() {
+  var ex = _abagoYaRegistrada();
+  var ctx = abagoModal.ctx;
+  if (!ex || ctx === 'tab') return;
+  var repetida = remisionRepetidaMsg(ex.Remision, _listaRemisionesForm(ctx));
+  if (repetida) { showToast(repetida, '#e67e22'); return; }
+  _relacionarExternaEnForm(ex, ctx, ex.Remision);
+  renderProrrateoGastos();
+  cerrarRemisionExterna();
+  showToast('Remisión ' + ex.Remision + ' agregada. Revisa el reparto entre empresas (⚖ Calcular reparto)', '#27ae60');
+}
+
+// La remisión queda relacionada en el formulario que la pidió, con su fila
+// ("CHIA ABAGO" / "MATERIAS PRIMAS", o una por empresa elegida) en el reparto.
+function _relacionarExternaEnForm(ex, ctx, cod) {
+  var lista = _listaRemisionesForm(ctx);
+  var key = String(cod).toUpperCase();
+  if (!lista.some(function(r) { return String(r).trim().toUpperCase() === key; })) lista.push(cod);
+  var empresasExt = empresasDeRemisionExterna(ex);
+  if (ctx === 'env') {
+    renderEnvRemisiones();
+    empresasExt.forEach(function(e) { _addEmpresaToListEnv(e); });
+    recalcTotalsEnv();
+    document.getElementById('env-remision-nueva').value = '';
+  } else {
+    renderLgRemisiones();
+    empresasExt.forEach(function(e) { _addEmpresaToList(e); });
+    document.getElementById('lg-remision-nueva').value = '';
+  }
 }
 
 // Adapta la ventana al tipo: título, proveedor (solo materia prima), columna
@@ -3384,6 +3436,12 @@ async function guardarRemisionExternaForm() {
   if (!cod) { showToast('Escribe el número de la remisión', '#e67e22'); return; }
   // Remisiones_Relacionadas es un CSV (y Pedidos.Remisiones usa "|"): el número no puede llevarlos.
   if (/[,|]/.test(cod)) { showToast('El número de remisión no puede llevar comas ni el signo |', '#e67e22'); return; }
+  // Antes de revisar las líneas: si ya está registrada no hace falta digitarlas.
+  var registrada = _abagoYaRegistrada();
+  if (registrada && abagoModal.ctx !== 'tab') {
+    if (confirm(_abagoResumenRegistrada(registrada) + '\n\nNo hace falta registrarla otra vez. ¿Agregarla a este formulario? Lo que escribiste en esta ventana no se guarda.')) usarRemisionExternaRegistrada();
+    return;
+  }
   var lineas = abagoModal.lineas.map(function(l) {
     return { Producto: (l.Producto || '').trim(), Presentacion: (l.Presentacion || '').trim(), Cantidad: Number(l.Cantidad) || 0, Unidad: esMP ? _unidadMP(l.Unidad) : null };
   }).filter(function(l) { return l.Producto || l.Cantidad > 0; });
@@ -3445,20 +3503,7 @@ async function guardarRemisionExternaForm() {
       colorMsg = '#e67e22';
     }
   } else {
-    // La remisión queda relacionada en el formulario que la pidió, con su fila
-    // ("CHIA ABAGO" / "MATERIAS PRIMAS", o una por empresa elegida) en el reparto.
-    var empresasExt = empresasDeRemisionExterna(ex);
-    if (!yaEnForm) lista.push(cod);
-    if (ctx === 'env') {
-      renderEnvRemisiones();
-      empresasExt.forEach(function(e) { _addEmpresaToListEnv(e); });
-      recalcTotalsEnv();
-      document.getElementById('env-remision-nueva').value = '';
-    } else {
-      renderLgRemisiones();
-      empresasExt.forEach(function(e) { _addEmpresaToList(e); });
-      document.getElementById('lg-remision-nueva').value = '';
-    }
+    _relacionarExternaEnForm(ex, ctx, cod);
   }
   renderProrrateoGastos();
   renderRemisionesExternasTab();
