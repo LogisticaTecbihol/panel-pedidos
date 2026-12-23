@@ -5265,6 +5265,7 @@ function _showInvfDetail() {
   if (btnSave) btnSave.style.display = isCerrado ? 'none' : 'inline-block';
   if (btnCerrar) btnCerrar.style.display = isCerrado ? 'none' : 'inline-block';
   if (btnAjustes) btnAjustes.style.display = isCerrado ? 'inline-block' : 'none';
+  _pintarBtnAjustesInvf();
   if (btnAddLine) btnAddLine.style.display = isCerrado ? 'none' : 'inline-block';
 
   renderInvfDetail();
@@ -5513,7 +5514,33 @@ async function deleteConteo(empresa, fecha, bodega) {
   }
 }
 
+// «Generar ajustes» queda bloqueado cuando todos los productos con diferencia del conteo ya tienen su ajuste.
+function _invfAjustesYaGenerados() {
+  var esNC = invfCurrentBodega === 'Producto No Conforme';
+  var hechos = {};
+  (esNC ? ncAjustes : kxAjustes).forEach(function(a) {
+    if (a.Empresa !== invfCurrentEmpresa || a.Fecha !== invfCurrentFecha) return;
+    if (esNC ? a.Motivo !== 'Ajuste inventario fisico' : a.Observaciones !== 'Inventario fisico ' + invfCurrentFecha) return;
+    hechos[_normProd(a.Producto)] = true;
+  });
+  var conDif = invfDetailLines.filter(function(l) { return l.diferencia !== 0; });
+  return conDif.length > 0 && conDif.every(function(l) { return hechos[_normProd(l.producto)]; });
+}
+
+var _invfGenerando = false;
+
+function _pintarBtnAjustesInvf() {
+  var btn = document.getElementById('invf-btn-ajustes');
+  if (!btn) return;
+  var ya = _invfAjustesYaGenerados();
+  btn.disabled = ya || _invfGenerando;
+  btn.textContent = ya ? '✓ Ajustes ya generados' : '⚙️ Generar ajustes';
+  btn.style.opacity = btn.disabled ? '0.6' : '';
+  btn.style.cursor = btn.disabled ? 'default' : '';
+}
+
 async function generarAjustesDesdeConteo() {
+  if (_invfGenerando || _invfAjustesYaGenerados()) return;
   var conDif = invfDetailLines.filter(function(l) { return l.diferencia !== 0; });
   if (!conDif.length) { showToast('No hay diferencias para generar ajustes', '#e67e22'); return; }
 
@@ -5523,6 +5550,8 @@ async function generarAjustesDesdeConteo() {
   if (!confirm(msg)) return;
 
   showToast('Generando ajustes…', '#3498db');
+  _invfGenerando = true;
+  _pintarBtnAjustesInvf();
   try {
     var lineasPayload = conDif.map(function(l) {
       return { Producto: l.producto, Presentacion: l.presentacion, Diferencia: l.diferencia };
@@ -5533,6 +5562,9 @@ async function generarAjustesDesdeConteo() {
     await loadKardex();
   } catch (e) {
     showToast('Error al generar ajustes: ' + e.message, '#e74c3c');
+  } finally {
+    _invfGenerando = false;
+    _pintarBtnAjustesInvf();
   }
 }
 

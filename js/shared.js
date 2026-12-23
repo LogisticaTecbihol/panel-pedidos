@@ -2330,8 +2330,37 @@ async function _apiPostCore(body) {
         });
       if (!ajustes.length) return { ok: true, ajustes: 0 };
       var tabla = esNC ? 'KardexNC' : 'KardexAjustes';
+
+      // Un conteo genera sus ajustes una sola vez por producto. La base repite
+      // este candado con un índice único (ajustes_conteo_unico.sql).
+      var yaMsg = 'Este conteo ya tiene sus ajustes generados; no se crearon de nuevo.';
+      var clave = function(p) { return String(p || '').trim().replace(/\s+/g, ' ').toUpperCase(); };
+      var prev = await _sb.from(tabla).select('Producto')
+        .eq('Empresa', body.Empresa || '').eq('Fecha', body.Fecha_Conteo || '')
+        .eq(esNC ? 'Motivo' : 'Observaciones', esNC ? 'Ajuste inventario fisico' : 'Inventario fisico ' + (body.Fecha_Conteo || ''));
+      if (prev.error) return { ok: false, error: prev.error.message };
+      var hechos = {};
+      (prev.data || []).forEach(function(r) { hechos[clave(r.Producto)] = true; });
+
+      // Dos líneas del mismo producto en el conteo se suman en un solo ajuste.
+      var porProducto = {};
+      ajustes.forEach(function(a) {
+        var k = clave(a.Producto);
+        if (hechos[k]) return;
+        var signo = (a.Tipo === 'Ajuste_Faltante' || a.Tipo === 'Salida_NC') ? -1 : 1;
+        if (!porProducto[k]) porProducto[k] = { fila: a, neto: 0 };
+        porProducto[k].neto += signo * a.Cantidad;
+      });
+      ajustes = Object.keys(porProducto).filter(function(k) { return porProducto[k].neto !== 0; }).map(function(k) {
+        var f = porProducto[k].fila, neto = porProducto[k].neto;
+        f.Tipo = esNC ? (neto > 0 ? 'Ingreso_NC' : 'Salida_NC') : (neto > 0 ? 'Ajuste_Sobrante' : 'Ajuste_Faltante');
+        f.Cantidad = Math.abs(neto);
+        return f;
+      });
+      if (!ajustes.length) return { ok: false, error: yaMsg };
+
       var res = await _sb.from(tabla).insert(ajustes);
-      if (res.error) return { ok: false, error: res.error.message };
+      if (res.error) return { ok: false, error: res.error.code === '23505' ? yaMsg : res.error.message };
       return { ok: true, ajustes: ajustes.length };
     }
 
