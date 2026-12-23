@@ -559,9 +559,9 @@ function buildMovimientos() {
     });
   });
 
-  // Regla global: sin remisión solo se admite Saldo Inicial.
+  // Regla global: sin remisión solo se admiten Saldo Inicial y Ajustes (KardexAjustes: manuales y de inventario físico).
   kxMovimientos = kxMovimientos.filter(function(m) {
-    if (m.modulo === 'Saldo Inicial') return true;
+    if (m.modulo === 'Saldo Inicial' || m.modulo === 'Ajuste') return true;
     return !!(m.remision && String(m.remision).trim());
   });
 
@@ -1940,9 +1940,9 @@ function buildNCMovimientos() {
     });
   });
 
-  // Regla global: sin remisión solo se admite Saldo Inicial.
+  // Regla global: sin remisión solo se admiten Saldo Inicial y los ajustes de inventario físico.
   ncMovimientos = ncMovimientos.filter(function(m) {
-    if (m.motivo === 'Saldo_Inicial') return true;
+    if (m.motivo === 'Saldo_Inicial' || m.motivo === 'Ajuste inventario fisico') return true;
     return !!(m.remision && String(m.remision).trim());
   });
 

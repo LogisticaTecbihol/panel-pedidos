@@ -1545,3 +1545,10 @@ y los usuarios contables pasaron a ese rol el 28/08. Su UPDATE afectaba 0 filas 
   - «Facturado» bloquea, cuenta y pinta igual que «Entregado» (`_lineaEntregada`). **Al comparar el estado de una línea usa ese helper**, no `=== 'entregado'`.
 - **Regularización** (`sql/marcar_facturado_lineas_con_factura.sql`): 20 líneas de 5 pedidos que ya tenían todas sus facturas pasaron a «Facturado» el 2026-12-14.
 - Probado: en la base con transacciones revertidas (usuarios reales simulados) y la página real con Supabase simulado. **No probado** con la sesión de un usuario contable.
+
+## Kardex: los ajustes de inventario suman sin remisión (2026-12-23)
+
+Regla del Kardex: un movimiento sin remisión no cuenta, **salvo Saldo Inicial y Ajuste** (`KardexAjustes`: «Ajuste manual» y los de Inventario Físico) y, en la bodega NC, el motivo `Ajuste inventario fisico`.
+Antes los ajustes de un conteo quedaban guardados pero no movían existencias (caso IAS del 23-dic: +5 y +2). La regla vive en cuatro sitios que hay que mantener iguales: `buildMovimientos` y `buildNCMovimientos`
+(`js/kardex.js`), `buildKxMovimientos` (`js/existencias.js`) y `_kx_movs` (migración remota `kx_movs_ajustes_sin_remision` **aplicada el 2026-12-23**, con `_rollback.sql`). Un ajuste NC de conteo no resta de
+Productos Buenos. `_computeMovimientos_Inv` (pantalla Inventario) no usa ajustes. «Generar ajustes» no impide repetirse: presionarlo dos veces en un conteo duplica el ajuste.

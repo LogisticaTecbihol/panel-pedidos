@@ -339,9 +339,9 @@
       });
     });
 
-    // Regla global: sin remisión solo se admite Saldo Inicial
+    // Regla global: sin remisión solo se admiten Saldo Inicial y Ajustes
     movs = movs.filter(function(m) {
-      if (m.modulo === 'Saldo Inicial') return true;
+      if (m.modulo === 'Saldo Inicial' || m.modulo === 'Ajuste') return true;
       return !!(m.remision && String(m.remision).trim());
     });
 
