@@ -1552,3 +1552,12 @@ Regla del Kardex: un movimiento sin remisión no cuenta, **salvo Saldo Inicial y
 Antes los ajustes de un conteo quedaban guardados pero no movían existencias (caso IAS del 23-dic: +5 y +2). La regla vive en cuatro sitios que hay que mantener iguales: `buildMovimientos` y `buildNCMovimientos`
 (`js/kardex.js`), `buildKxMovimientos` (`js/existencias.js`) y `_kx_movs` (migración remota `kx_movs_ajustes_sin_remision` **aplicada el 2026-12-23**, con `_rollback.sql`). Un ajuste NC de conteo no resta de
 Productos Buenos. `_computeMovimientos_Inv` (pantalla Inventario) no usa ajustes. «Generar ajustes» solo crea uno por empresa, fecha y producto: lo filtran `generarAjustesDesdeConteo` (shared.js, suma líneas repetidas) y los índices únicos de `ajustes_conteo_unico.sql` (aplicada el 2026-12-23); el botón queda en «✓ Ajustes ya generados».
+
+## Cierre de inventario por fechas (2026-12-23)
+
+Del 23-dic-2026 al 13-ene-2027 (se reanuda el 14) solo un **administrador** (o SQL / service role / cron) mueve inventario. Migración remota `cierre_inventario` **aplicada el 2026-12-23** (con `_rollback.sql`).
+- Fechas en `"CierreInventario"` (`Desde`, `Hasta` = último día cerrado). Para abrir antes o ampliar, cambiar `Hasta`; no requiere publicar código.
+- Candado: trigger `trg_aa_cierre_inventario` en 19 tablas (ingresos, salidas a producción, muestras, devoluciones, cambios, OC, ajustes, NC, inventario físico, anuladas, contador de remisiones, `Bodega*`).
+  **Una tabla nueva que mueva inventario debe sumarse.**
+- Sigue permitido: crear pedidos sin remisión, facturar (`num_factura`/`fecha_factura`), apartar, editar/anular pedidos sin remisiones, anular OC sin remisiones y todo lo que no mueve existencias.
+- Pantalla: franja en `auth.js` (`_renderAvisoCierre`, RPC `cierre_inventario_vigente`). No deshabilita botones: al intentar guardar sale el error de la base.

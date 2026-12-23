@@ -166,6 +166,7 @@ var AUTH = (function() {
       _guardCurrentPage();
       _renderAuthUI();
       _setupAuthListener();
+      _renderAvisoCierre();
     } finally {
       // No liberar _authReady si hubo error de conexión: la pantalla de reintento
       // queda visible y los módulos no intentan cargar sobre una sesión inválida.
@@ -219,6 +220,28 @@ var AUTH = (function() {
     if (typeof NOTIF !== 'undefined' && NOTIF.mountBell) {
       NOTIF.mountBell(el);
     }
+  }
+
+  // Franja de «cierre de inventario». Es solo informativa: quien bloquea es la base
+  // (triggers de supabase/migrations/cierre_inventario.sql). No frena la carga de la página.
+  function _renderAvisoCierre() {
+    _sb.rpc('cierre_inventario_vigente').then(function(res) {
+      var c = res && res.data;
+      if (!c || !c.hasta || document.getElementById('aviso-cierre')) return;
+      var hasta = new Date(c.hasta + 'T00:00:00');
+      var regresa = new Date(hasta.getTime());
+      regresa.setDate(regresa.getDate() + 1);
+      var fmt = function(d) { return d.toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' }); };
+      var el = document.createElement('div');
+      el.id = 'aviso-cierre';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'background:#fff3cd;color:#664d03;border-bottom:2px solid #e0a800;padding:10px 16px;text-align:center;font-size:14px;line-height:1.4';
+      el.textContent = '🔒 Cierre de inventario hasta el ' + fmt(hasta) + ' (se reanuda el ' + fmt(regresa) + '). ' +
+        (c.exento
+          ? 'Como administrador puedes seguir registrando movimientos.'
+          : 'No se pueden registrar movimientos de inventario. Sí puedes crear pedidos (sin remisionar) y descargar su PDF.');
+      document.body.insertBefore(el, document.body.firstChild);
+    }, function() {});
   }
 
   // Bloquea el acceso directo por URL cuando la página tiene <body data-modulo="…">
